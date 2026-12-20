@@ -66,6 +66,7 @@ volverEntrada.addEventListener("click", () => {
     localStorage.removeItem(claveNombre);
     localStorage.removeItem(claveProgreso());
   } catch { /* El almacenamiento es opcional. */ }
+  borrarExamen();
   volverEntrada.hidden = cabecera.hidden = true;
   // En un teléfono compartido no queda nada de la sesión anterior en la cabecera.
   ranuraIndice.replaceChildren();
@@ -347,10 +348,19 @@ function antesDelExamen(material) {
   dato(String(total), total === 1 ? "question" : "questions");
   const minima = Number(material.nota_minima);
   if (Number.isFinite(minima) && minima > 0) dato(`${minima}%`, "to pass");
+  // Solo si el Sheet limita los intentos (max_intentos); si no, el recuadro queda como siempre.
+  const maximo = Number(material.max_intentos);
+  if (Number.isInteger(maximo) && maximo > 0) dato(String(maximo), maximo === 1 ? "attempt" : "attempts");
+  if (estado.sinIntentos) {
+    caja.append(titulo, datos, elemento("p", SIN_INTENTOS));
+    return caja;
+  }
   caja.append(titulo, datos, elemento("p", "You can go back and change your answers before you submit."));
-  // AT&T: recargar o cerrar la página a mitad del examen lo reinicia.
+  // AT&T: si el navegador guarda el examen, recargar lo retoma; si no, lo reinicia.
   if (document.documentElement.dataset.marca === "att") {
-    caja.append(elemento("p", "Keep this page open until you see your result. Reloading starts the exam over."));
+    caja.append(elemento("p", puedeGuardarExamen
+      ? "If the page reloads, you'll pick up where you left off."
+      : "Keep this page open until you see your result. Reloading starts the exam over."));
   }
   return caja;
 }
@@ -539,6 +549,70 @@ function guardarProgreso(progreso) {
   } catch { /* El progreso queda solo en memoria. */ }
 }
 
+// Examen en curso: vive en sessionStorage (solo esta pestaña) para que recargar no lo borre.
+// Guarda lo mínimo para retomarlo: el código, el orden que vio, sus respuestas y el mismo id_intento,
+// así reenviarlo tras una recarga nunca cuenta como otro intento.
+const claveExamen = "examen:" + (document.documentElement.dataset.marca || "base");
+const HORAS_EXAMEN_GUARDADO = 6;
+const normalizarPersona = texto => String(texto || "").trim().toLowerCase().replace(/\s+/g, " ");
+const normalizarCodigo = texto => String(texto || "").trim().toUpperCase();
+const puedeGuardarExamen = (() => {
+  try {
+    sessionStorage.setItem(claveExamen + ":prueba", "1");
+    sessionStorage.removeItem(claveExamen + ":prueba");
+    return true;
+  } catch {
+    return false;
+  }
+})();
+function guardarExamen(datos) {
+  try {
+    sessionStorage.setItem(claveExamen, JSON.stringify(datos));
+  } catch { /* Sin almacenamiento, el examen queda solo en memoria. */ }
+}
+function leerExamen() {
+  try {
+    const guardado = JSON.parse(sessionStorage.getItem(claveExamen) || "null");
+    if (!guardado || guardado.v !== 1) return null;
+    if (!(Date.now() - guardado.guardado < HORAS_EXAMEN_GUARDADO * 3600000)) return null;
+    return guardado;
+  } catch {
+    return null;
+  }
+}
+function borrarExamen() {
+  try {
+    sessionStorage.removeItem(claveExamen);
+  } catch { /* Nada que borrar. */ }
+}
+// Solo se retoma el mismo examen: misma persona, mismo código, mismo banco y datos coherentes.
+function examenRetomable(guardado, material, vendedor, clave) {
+  if (!guardado || guardado.persona !== normalizarPersona(vendedor)) return false;
+  if (normalizarCodigo(guardado.codigo) !== normalizarCodigo(clave)) return false;
+  if ((guardado.version ?? null) !== (material.version ?? null)) return false;
+  const preguntas = new Map(material.preguntas.map(pregunta => [pregunta.id, pregunta]));
+  const { orden, mezcla, respuestas, indice } = guardado;
+  if (!Array.isArray(orden) || orden.length !== preguntas.size || new Set(orden).size !== orden.length) return false;
+  if (!Number.isInteger(indice) || indice < 0 || indice >= orden.length) return false;
+  if (typeof guardado.id !== "string" || !mezcla || !respuestas || typeof respuestas !== "object") return false;
+  return orden.every(id => {
+    const pregunta = preguntas.get(id);
+    if (!pregunta || !Array.isArray(mezcla[id])) return false;
+    const letras = Object.keys(pregunta.opciones);
+    const mismas = mezcla[id].length === letras.length && letras.every(letra => mezcla[id].includes(letra));
+    return mismas && (respuestas[id] === undefined || letras.includes(respuestas[id]));
+  }) && Object.keys(respuestas).every(id => preguntas.has(id));
+}
+const mezclar = lista => {
+  const copia = [...lista];
+  for (let i = copia.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copia[i], copia[j]] = [copia[j], copia[i]];
+  }
+  return copia;
+};
+const SIN_INTENTOS = "You've used all your attempts for this week. Talk to your team lead.";
+
 // AT&T: cuántas secciones vigentes se abrieron (no la posición). `titulo` agrega "Your training".
 function avanceVisitas(visitadas, total, { titulo = false, porcentaje = false } = {}) {
   const caja = elemento("div", "", "avance-visitas");
@@ -663,13 +737,13 @@ function mostrarMaterial(material, inicial = null, { repaso = null } = {}) {
     const ilustracionActual = contenido.querySelector(":scope > .lamina");
     if (columnaGuia && ilustracionActual) {
       const siguienteDestino = ultima
-        ? { nombre: "Exam", texto: "Start exam", ir: () => iniciarExamen(material.preguntas), activo: material.preguntas.length > 0 }
+        ? { nombre: "Exam", texto: "Start exam", ir: () => iniciarExamen(material.preguntas), activo: material.preguntas.length > 0 && !estado.sinIntentos }
         : { nombre: secciones[indice + 1].titulo, texto: "Go to next section", ir: () => mostrar(indice + 1), activo: true };
       columnaDeSeccion(contenido, ilustracionActual, siguienteDestino);
     }
     const siguiente = elemento("button", ultima ? "Start exam" : "Next section", "boton principal");
     if (ultima) {
-      siguiente.disabled = !material.preguntas.length;
+      siguiente.disabled = !material.preguntas.length || Boolean(estado.sinIntentos);
       siguiente.addEventListener("click", () => iniciarExamen(material.preguntas));
     } else siguiente.addEventListener("click", () => mostrar(indice + 1));
     const acciones = elemento("div", "", "navegacion");
@@ -700,20 +774,33 @@ function nuevoIdIntento() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function iniciarExamen(preguntas) {
+// `retomado`: un examen guardado en esta pestaña (ya validado con examenRetomable).
+function iniciarExamen(preguntas, retomado = null) {
   cerrarIndice();
   volverEntrada.hidden = true;
   progresoAnterior.delete("Question");
-  const orden = [...preguntas];
-  for (let i = orden.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [orden[i], orden[j]] = [orden[j], orden[i]];
-  }
+  const porId = new Map(preguntas.map(pregunta => [pregunta.id, pregunta]));
+  const orden = retomado ? retomado.orden.map(id => porId.get(id)) : mezclar(preguntas);
+  // Orden de las opciones por pregunta. La letra que se ve es la posición; la que se envía es la del
+  // Sheet, así el servidor califica igual. Con mezclar_opciones = NO quedan en el orden del Sheet.
+  const mezcla = retomado ? retomado.mezcla : Object.fromEntries(orden.map(pregunta => {
+    const letras = Object.keys(pregunta.opciones);
+    return [pregunta.id, estado.material?.mezclar_opciones === false ? letras : mezclar(letras)];
+  }));
   // El repaso numera cada fallada con la posición en que la vio el vendedor.
   estado.ordenExamen = orden.map(pregunta => pregunta.id);
-  const inicio = performance.now();
-  const idIntento = nuevoIdIntento();
-  const respuestas = Object.create(null);
+  const inicio = performance.now() - (retomado ? Math.max(0, Number(retomado.segundos) || 0) * 1000 : 0);
+  const idIntento = retomado ? retomado.id : nuevoIdIntento();
+  const respuestas = Object.assign(Object.create(null), retomado?.respuestas);
+  let avisoRetomado = Boolean(retomado);
+  function recordar(indice) {
+    guardarExamen({
+      v: 1, nombre: estado.nombre, persona: normalizarPersona(estado.nombre), codigo: estado.codigo,
+      version: estado.material?.version ?? null, id: idIntento, orden: estado.ordenExamen, mezcla,
+      respuestas: { ...respuestas }, indice, segundos: Math.round((performance.now() - inicio) / 1000),
+      guardado: Date.now(),
+    });
+  }
   principal.className = "evaluacion examen";
   let duracion;
   let enviando = false;
@@ -788,11 +875,13 @@ function iniciarExamen(preguntas) {
     const estadoEnvio = elemento("p", "", "aviso-carga");
     estadoEnvio.setAttribute("role", "status");
 
-    const primeraLetra = Object.keys(opciones)[0];
-    for (const [letra, texto] of Object.entries(opciones)) {
+    const letras = mezcla[id] || Object.keys(opciones);
+    const primeraLetra = letras[0];
+    letras.forEach((letra, posicion) => {
+      const texto = opciones[letra];
       const opcion = elemento("button", "", "opcion");
       opcion.value = letra;
-      opcion.append(elemento("span", letra, "letra"), elemento("span", texto));
+      opcion.append(elemento("span", "ABCD"[posicion], "letra"), elemento("span", texto));
       opcion.setAttribute("role", "radio");
       opcion.setAttribute("aria-checked", String(respuestas[id] === letra));
       opcion.tabIndex = letra === (respuestas[id] || primeraLetra) ? 0 : -1;
@@ -805,9 +894,10 @@ function iniciarExamen(preguntas) {
         }
         siguiente.disabled = false;
         actualizarMapa?.();
+        recordar(indice);
       });
       grupo.append(opcion);
-    }
+    });
     habilitarFlechas(grupo);
 
     async function enviar() {
@@ -831,12 +921,21 @@ function iniciarExamen(preguntas) {
           // La versión del banco que vio: si cambió mientras presentaba, el servidor no califica.
           ...(estado.material?.version ? { version: estado.material.version } : {})
         });
+        // Con estas respuestas el examen terminó (o no puede seguir): ya no hay nada que retomar.
+        if (resultado.ok || resultado.error !== "demasiados_intentos" && resultado.error !== "error_interno") {
+          borrarExamen();
+        }
         if (resultado.ok) {
           mostrarResultado(resultado);
           return;
         }
         if (resultado.error === "conflicto_intento") {
           mostrarConflicto();
+          return;
+        }
+        if (resultado.error === "sin_intentos") {
+          estado.sinIntentos = true;
+          salida(SIN_INTENTOS, "Back to the material", () => mostrarMaterial(estado.material, 0));
           return;
         }
         // Errores que no se arreglan reenviando lo mismo: se ofrece la salida que sí sirve.
@@ -945,6 +1044,11 @@ function iniciarExamen(preguntas) {
     } else {
       principal.replaceChildren(progreso, titulo, grupo, aviso, acciones, estadoEnvio);
     }
+    recordar(indice);
+    if (avisoRetomado) {
+      avisoRetomado = false;
+      estadoEnvio.textContent = "We kept your answers. Pick up where you left off.";
+    }
     const rotulo = principal.querySelector("label");
     if (examenGuiado) {
       // AT&T: el foco va a la pregunta visible; el lector oye también "Question N of M".
@@ -958,7 +1062,7 @@ function iniciarExamen(preguntas) {
     }
     window.scrollTo(0, 0);
   }
-  mostrarPregunta(0);
+  mostrarPregunta(retomado ? retomado.indice : 0);
 }
 
 function lineaRevision(rotulo, respuesta, simbolo, clase = "") {
@@ -997,7 +1101,7 @@ function medidorNota(nota, minima) {
   return { dibujo, avance, vuelta };
 }
 
-function mostrarResultadoDetallado({ nota, aprobado, correctas, total, falladas, nota_minima }, { volverA = null } = {}) {
+function mostrarResultadoDetallado({ nota, aprobado, correctas, total, falladas, nota_minima, intento, max_intentos }, { volverA = null } = {}) {
   // La mínima con que el servidor calificó; si el recibo no la trae, la del material.
   const minima = Number(nota_minima ?? estado.material?.nota_minima);
   // Al volver de repasar, el resultado aparece quieto: ya se animó la primera vez.
@@ -1096,10 +1200,25 @@ function mostrarResultadoDetallado({ nota, aprobado, correctas, total, falladas,
   }
   principal.append(revision);
 
+  // Repetir: solo sin aprobar y con intentos disponibles (max_intentos vacío = sin límite).
+  const maximo = Number(max_intentos);
+  const limitado = Number.isInteger(maximo) && maximo > 0;
+  const restantes = limitado ? maximo - (Number(intento) || maximo) : Infinity;
+  estado.sinIntentos = limitado && restantes <= 0 && !aprobado;
+  if (!aprobado && restantes > 0) {
+    const repetir = elemento("button", "Retake exam", "boton secundario");
+    repetir.prepend(icono("repeat"));
+    repetir.addEventListener("click", () => iniciarExamen(estado.material.preguntas));
+    acciones.append(repetir);
+  }
   const volver = elemento("button", "Back to the material", "boton principal");
   volver.prepend(icono("arrow-left"));
   volver.addEventListener("click", () => mostrarMaterial(estado.material, 0));
   acciones.append(volver);
+  if (!aprobado && limitado) {
+    acciones.append(elemento("p", estado.sinIntentos ? SIN_INTENTOS
+      : `${restantes} ${restantes === 1 ? "attempt" : "attempts"} left this week.`, "intentos-restantes"));
+  }
   volverEntrada.hidden = false;
   if (volverA !== null && regresarAFallo(volverA)) return;
   titulo.focus();
@@ -1281,7 +1400,14 @@ entrada.addEventListener("submit", async evento => {
     try {
       localStorage.setItem(claveNombre, vendedor);
     } catch { /* La sesión sigue en memoria. */ }
-    mostrarMaterial(material);
+    const pendiente = leerExamen();
+    if (pendiente && examenRetomable(pendiente, material, vendedor, clave)) {
+      iniciarExamen(material.preguntas, pendiente);
+      return;
+    }
+    // Un examen guardado que ya no sirve (otro banco, otra persona): se empieza desde el examen.
+    borrarExamen();
+    mostrarMaterial(material, pendiente ? seccionesMaterial(material).length - 1 : null);
   } catch {
     mostrarError(error, "Couldn't connect. Check your internet and try again.");
     reintentar = true;
@@ -1295,3 +1421,11 @@ entrada.addEventListener("submit", async evento => {
     nombre.readOnly = codigo.readOnly = false;
   }
 });
+
+// Al recargar a mitad del examen, se entra solo con los datos guardados y se retoma donde iba.
+const examenPendiente = leerExamen();
+if (examenPendiente?.nombre && examenPendiente.codigo) {
+  nombre.value = examenPendiente.nombre;
+  codigo.value = examenPendiente.codigo;
+  boton.click();
+}

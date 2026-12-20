@@ -1332,3 +1332,6 @@ html[data-marca="att"] .avance-cabecera .progreso::-moz-progress-bar { backgroun
 
 /* AT&T: el texto secundario pasa a 5,4:1 o más sobre los fondos claros de color (WCAG AA). */
 html[data-marca="att"] { --tinta-2: #5F6161; }
+/* Intentos que quedan (solo si el Sheet limita los intentos). */
+html[data-marca="att"] .acciones-resultado .intentos-restantes { margin: 0; font-size: 14px; color: var(--tinta-2); }
+html[data-marca="att"] .aprobado .acciones-resultado .intentos-restantes { color: var(--papel); }

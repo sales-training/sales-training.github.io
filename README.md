@@ -9,7 +9,7 @@ La página está conectada a una hoja de cálculo de prueba. El código semanal 
 1. Abre la hoja de cálculo que usa la página. En **Extensiones > Apps Script**, abre **Code.gs**.
 2. Copia el contenido de [Code.gs](apps-script/Code.gs) del repositorio, pégalo en el archivo del mismo nombre en Apps Script y guarda los cambios. Haz lo mismo con [Hoja.gs](apps-script/Hoja.gs) (la primera vez, créalo con **+ > Secuencia de comandos** y llámalo `Hoja`).
 3. Abre **Implementar > Administrar implementaciones**. Selecciona la aplicación web que usa la página y pulsa el lápiz para editarla.
-4. En **Versión**, elige **Nueva versión** y pulsa **Implementar**. Así se publica el cambio con el mismo enlace. Si solo cambiaste precios, preguntas o el código semanal en la hoja, basta con recargar la página.
+4. En **Versión**, elige **Nueva versión** y pulsa **Implementar**. Así se publica el cambio con el mismo enlace. Si solo cambiaste precios, preguntas o el código semanal en la hoja, basta con recargar la página: lo que se edita a mano en la hoja se ve al instante. Lo que se cambia por otra vía (otro programa o la API de Google) puede tardar hasta 5 minutos, porque el material se guarda en caché.
 
 ### Conectar otra hoja, por ejemplo la de producción
 
@@ -21,7 +21,7 @@ La página está conectada a una hoja de cálculo de prueba. El código semanal 
 
 ### Preparar la hoja para los team leads
 
-En Apps Script, selecciona `prepararHoja` y pulsa **Ejecutar** (o, en la hoja, **Training > Set up or repair this sheet**). Se puede repetir sin perder contenido ni resultados. Crea las pestañas **Home**, **People**, **Rep review**, **Question report** y **Block guide**, las listas desplegables, las notas de cada encabezado, las protecciones y el menú **Training**. Resultados, Detalle y Resumen quedan bloqueadas para todos menos para ti, porque las escribe el script; si otra persona debe poder editarlas, quítale la protección en **Datos > Hojas y rangos protegidos**. Después, escribe en **Config**, fila `link`, el enlace de la página sin el código (por ejemplo, el de `/att/`). La primera vez que alguien use el menú, Google le pide permiso para el script.
+En Apps Script, selecciona `prepararHoja` y pulsa **Ejecutar** (o, en la hoja, **Training > Set up or repair this sheet**). Se puede repetir sin perder contenido ni resultados. Crea las pestañas **Home**, **People**, **Rep review**, **Question report** y **Block guide**, las listas desplegables, las notas de cada encabezado, las protecciones y el menú **Training**. Resultados, Detalle y Resumen quedan bloqueadas para todos menos para ti, porque las escribe el script; si otra persona debe poder editarlas, quítale la protección en **Datos > Hojas y rangos protegidos**. Después, escribe en **Config**, fila `link`, el enlace de la página sin el código (por ejemplo, el de `/att/`). La primera vez que alguien use el menú, Google le pide permiso para el script. `prepararHoja` también instala dos disparadores (la revisión diaria del examen y el aviso cuando se insertan o borran filas) y crea la pestaña **Errores**, donde queda anotado cada fallo del servidor sin datos de los vendedores. Si los vendedores reportan "Couldn't load" o "Couldn't save", revisa esa pestaña primero.
 
 ### Al publicar cambios de diseño o código
 

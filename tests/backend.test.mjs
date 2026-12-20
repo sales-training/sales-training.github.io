@@ -363,11 +363,12 @@ function simularHoja(nombre, encabezados, entorno) {
   return hoja;
 }
 
-function simularPost({ preguntas = preguntasExamen, cabeceras } = {}) {
+function simularPost({ preguntas = preguntasExamen, cabeceras, configExtra = {} } = {}) {
   let ahora = 1000000;
   let ocupado = false;
   let negarBloqueo = false;
   const fallos = { escritura: null, limpieza: false };
+  const propiedades = simularPropiedades();
   const control = {
     antesDeEscribir(nombre, fila) {
       if (nombre === 'Resultados' || nombre === 'Detalle') assert.equal(ocupado, true);
@@ -389,8 +390,9 @@ function simularPost({ preguntas = preguntasExamen, cabeceras } = {}) {
       'intento nombre fecha codigo nota correctas total aprobado duracion_seg falladas'.split(' '), control),
     Detalle: simularHoja('Detalle', cabeceras?.Detalle ??
       'intento nombre fecha codigo tema id_pregunta acierto respuesta correcta'.split(' '), control),
+    Errores: simularHoja('Errores', ['fecha', 'donde', 'error'], control),
   };
-  hojas.Config.celdas.push(...Object.entries({ ...config, mostrar_respuestas: 'NO' }));
+  hojas.Config.celdas.push(...Object.entries({ ...config, mostrar_respuestas: 'NO', ...configExtra }));
   const columnasPregunta = hojas.Preguntas.celdas[0];
   hojas.Preguntas.celdas.push(...preguntas.map(fila => columnasPregunta.map(c => fila[c] ?? '')));
   const libro = {
@@ -406,6 +408,11 @@ function simularPost({ preguntas = preguntasExamen, cabeceras } = {}) {
         if (negarBloqueo) throw Error('bloqueo privado');
         ocupado = true;
       },
+      tryLock() {
+        if (negarBloqueo) return false;
+        ocupado = true;
+        return true;
+      },
       releaseLock() { ocupado = false; },
     }) },
     SpreadsheetApp: { getActiveSpreadsheet: () => libro, flush: () => assert.equal(ocupado, true) },
@@ -417,7 +424,7 @@ function simularPost({ preguntas = preguntasExamen, cabeceras } = {}) {
       base64EncodeWebSafe: bytes => bytes.toString('base64url'),
       computeHmacSha256Signature: firmaHmac, getUuid: () => 'uuid-de-prueba',
     }, Session: { getScriptTimeZone: () => 'America/New_York' },
-    PropertiesService: simularPropiedades(),
+    PropertiesService: propiedades,
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: texto => ({ setMimeType: () => texto }) },
   };
   const enviar = runInNewContext(codigoFuente + '\ndoPost;', entorno);
@@ -434,7 +441,9 @@ function simularPost({ preguntas = preguntasExamen, cabeceras } = {}) {
     fallarDetalle: () => { fallos.escritura = 'Detalle'; },
     fallarResultados: () => { fallos.escritura = 'Resultados'; },
     fallarLimpieza: activo => { fallos.limpieza = activo; },
-    negar: () => { negarBloqueo = true; } };
+    negar: () => { negarBloqueo = true; }, permitir: () => { negarBloqueo = false; },
+    errores: () => hojas.Errores.objetos(),
+    generacion: () => propiedades.getScriptProperties().getProperty('generacion_material') };
 }
 
 test('el POST guarda por encabezados bajo bloqueo y devuelve solo datos públicos o códigos de error', () => {
@@ -781,4 +790,109 @@ test('un banco editado mientras alguien presenta no se califica: pide recargar',
   // Cambiar una opción cambia la versión.
   hojas.Preguntas.celdas[1][hojas.Preguntas.celdas[0].indexOf('a')] = 'Another option';
   assert.equal(post({ version: actual }).error, 'examen_cambiado');
+});
+
+test('max_intentos corta en el intento siguiente sin escribir; vacío no tiene límite', () => {
+  const { post, tablas } = simularPost({ configExtra: { max_intentos: ' 2 ' } });
+  const primero = post({});
+  assert.equal(primero.ok, true);
+  assert.equal(primero.max_intentos, 2);
+  assert.equal(post({}).intento, 2);
+  assert.deepEqual(post({}), { ok: false, error: 'sin_intentos', max_intentos: 2 });
+  assert.equal(tablas.Resultados.length, 2);
+  // Sin la opción (o con un valor raro) todo sigue como antes: el recibo no trae max_intentos.
+  for (const valor of [undefined, '', '0', 'two', '2.5']) {
+    const otro = simularPost({ configExtra: valor === undefined ? {} : { max_intentos: valor } });
+    const recibo = otro.post({});
+    assert.equal(recibo.ok, true, String(valor));
+    assert.equal('max_intentos' in recibo, false, String(valor));
+  }
+});
+
+test('el GET publica mezclar_opciones y max_intentos solo cuando cambian lo de siempre', () => {
+  const base = JSON.parse(JSON.stringify(construirContenidoPublico_(crearTablas(), config, hoy)));
+  assert.equal('mezclar_opciones' in base, false);
+  assert.equal('max_intentos' in base, false);
+  const otro = JSON.parse(JSON.stringify(construirContenidoPublico_(crearTablas(),
+    { ...config, mezclar_opciones: ' no ', max_intentos: '3' }, hoy)));
+  assert.equal(otro.mezclar_opciones, false);
+  assert.equal(otro.max_intentos, 3);
+});
+
+test('un error del servidor queda en Errores sin el nombre, el código ni las respuestas', () => {
+  const { post, errores, fallarDetalle, fallarLimpieza } = simularPost();
+  fallarDetalle();
+  fallarLimpieza(true);
+  assert.deepEqual(post({ id_intento: '3f2b8c1e-5d4a-4b7e-9c2f-1a6d8e0b7c41' }), { ok: false, error: 'error_interno' });
+  const [fila] = errores();
+  assert.equal(fila.donde, 'post');
+  assert.match(fila.error, /^Error: /);
+  assert.doesNotMatch(JSON.stringify(errores()), /Lúma|F8M3|X01|"A"/i);
+});
+
+test('sin bloqueo, el error espera y se escribe con el siguiente envío que sí lo consigue', () => {
+  const { post, errores, negar, permitir } = simularPost();
+  negar();
+  assert.equal(post({}).error, 'error_interno');
+  assert.equal(errores().length, 0);
+  permitir();
+  assert.equal(post({}).ok, true);
+  assert.deepEqual(errores().map(fila => fila.donde), ['post']);
+  assert.match(errores()[0].error, /bloqueo privado/);
+  // Ya escrito: el siguiente envío no lo repite.
+  assert.equal(post({}).ok, true);
+  assert.equal(errores().length, 1);
+});
+
+test('el GET guarda el material en caché y lo arma de nuevo tras una edición', () => {
+  const tablas = crearTablas();
+  let lecturas = 0;
+  const libro = {
+    getSpreadsheetTimeZone: () => 'America/New_York',
+    getSheetByName(nombre) {
+      if (nombre !== 'Config') lecturas++;
+      const filas = nombre === 'Config'
+        ? Object.entries(config).map(([clave, valor]) => ({ clave, valor }))
+        : tablas[nombre];
+      const columnas = Object.keys(filas[0]);
+      const valores = [columnas, ...filas.map(fila => columnas.map(columna => fila[columna]))];
+      return { getDataRange: () => ({ getValues: () => valores }) };
+    },
+  };
+  const propiedades = simularPropiedades();
+  const { doGet, invalidarMaterial_ } = runInNewContext(codigoFuente + '\n({ doGet, invalidarMaterial_ });', {
+    PropertiesService: propiedades,
+    CacheService: simularCache(),
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    SpreadsheetApp: { getActiveSpreadsheet: () => libro },
+    Session: { getScriptTimeZone: () => 'America/New_York' },
+    Utilities: {
+      formatDate: () => hoy, computeHmacSha256Signature: firmaHmac, getUuid: () => 'uuid-de-prueba',
+      base64EncodeWebSafe: bytes => bytes.toString('base64url'), Charset: { UTF_8: 'utf8' },
+    },
+    ContentService: { createTextOutput: texto => ({ setMimeType: () => texto }), MimeType: { JSON: 'json' } },
+  });
+  // Un material grande se parte en trozos y vuelve idéntico.
+  tablas.Contenido = Array.from({ length: 400 }, (_, i) => ({ ...ejemplos.Contenido, titulo: 'Línea ' + i + ' '.repeat(5) + 'ñ'.repeat(150) }));
+  const primero = doGet({ parameter: { codigo: config.codigo_semana } });
+  assert.ok(primero.length > 50000);
+  const leidas = lecturas;
+  assert.equal(doGet({ parameter: { codigo: config.codigo_semana } }), primero);
+  assert.equal(lecturas, leidas);
+  // El código se sigue revisando aunque el material esté en caché.
+  assert.equal(JSON.parse(doGet({ parameter: { codigo: 'otro' } })).error, 'codigo_invalido');
+  // Una edición cambia la generación: el siguiente GET lee el Sheet y ve el cambio.
+  tablas.Contenido = [{ ...ejemplos.Contenido, titulo: 'Nuevo' }];
+  invalidarMaterial_();
+  const nuevo = JSON.parse(doGet({ parameter: { codigo: config.codigo_semana } }));
+  assert.equal(nuevo.contenido[0].titulo, 'Nuevo');
+  assert.ok(lecturas > leidas);
+});
+
+test('un examen_cambiado invalida el material en caché', () => {
+  const { post, generacion } = simularPost();
+  assert.equal(post({}).ok, true);
+  assert.equal(generacion(), null);
+  assert.equal(post({ version: 'version-vieja-0000000' }).error, 'examen_cambiado');
+  assert.ok(generacion());
 });

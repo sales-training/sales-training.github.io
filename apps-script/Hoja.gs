@@ -53,6 +53,11 @@ const NOTAS = {
     hasta: 'Optional. Last day the question is used.',
     seccion: 'Optional. Section that reviews this topic. Reps get a button to go back to it.',
   },
+  Errores: {
+    fecha: 'When the error happened.',
+    donde: 'get: a rep was loading the training. post: a rep was saving an exam.',
+    error: 'Type of error, for the developer. Rep names, codes and answers are never saved here.',
+  },
   Resultados: {
     fecha: 'When the exam was sent.', codigo: 'Weekly code used.', nombre: 'Name the rep typed.',
     intento: 'How many times this rep has sent the exam with this code.', nota: 'Score (%).',
@@ -319,6 +324,7 @@ function prepararHoja() {
     proteger_(libro);
     escribirEstadoExamen_(libro);
     programarRevisionDiaria_();
+    invalidarMaterial_();
     SpreadsheetApp.flush();
   } finally {
     bloqueo.releaseLock();
@@ -352,15 +358,31 @@ function actualizarEstadoExamen() {
   escribirEstadoExamen_(SpreadsheetApp.getActiveSpreadsheet());
 }
 
-// Disparador simple: corre solo con cada edición. Solo mira Preguntas y Config.
+// Pestañas que forman el material del sitio: editarlas invalida la caché del GET (Code.gs).
+const PESTANAS_MATERIAL = ['Contenido', 'Planes', 'Precios', 'PromosEquipos', 'Descuentos', 'Preguntas', 'Config'];
+
+// Disparador simple: corre solo con cada edición.
 function onEdit(e) {
   const nombre = e?.range?.getSheet().getName();
+  if (!PESTANAS_MATERIAL.includes(nombre)) return;
+  invalidarMaterial_();
   if (nombre === 'Preguntas' || nombre === 'Config') escribirEstadoExamen_(e.source);
 }
 
+// Disparador instalable: insertar o borrar filas no pasa por onEdit, pero sí por onChange.
+function alCambiarHoja() {
+  invalidarMaterial_();
+  escribirEstadoExamen_(SpreadsheetApp.getActiveSpreadsheet());
+}
+
 function programarRevisionDiaria_() {
-  const existe = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'actualizarEstadoExamen');
-  if (!existe) ScriptApp.newTrigger('actualizarEstadoExamen').timeBased().everyDays(1).atHour(1).create();
+  const funciones = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
+  if (!funciones.includes('actualizarEstadoExamen')) {
+    ScriptApp.newTrigger('actualizarEstadoExamen').timeBased().everyDays(1).atHour(1).create();
+  }
+  if (!funciones.includes('alCambiarHoja')) {
+    ScriptApp.newTrigger('alCambiarHoja').forSpreadsheet(SpreadsheetApp.getActiveSpreadsheet()).onChange().create();
+  }
 }
 
 // Filas guardadas antes de la columna `persona`: se completa con el mismo cálculo del servidor.
@@ -405,8 +427,9 @@ function encabezadoTabla_(rango, valores) {
 }
 
 function asegurarConfig_(hoja) {
-  if (!filasConValor_(hoja, 'clave', 'link').length) {
-    hoja.appendRow(['link', '']);
+  // Claves agregadas después: se crean con el valor que deja todo como antes.
+  for (const [clave, valor] of [['link', ''], ['max_intentos', ''], ['mezclar_opciones', 'YES']]) {
+    if (!filasConValor_(hoja, 'clave', clave).length) hoja.appendRow([clave, valor]);
   }
   const ayudas = {
     titulo: 'Title of the training.',
@@ -415,6 +438,8 @@ function asegurarConfig_(hoja) {
     mostrar_respuestas: 'YES: after the exam, reps see the right answer to what they missed. NO: they only see what they missed.',
     moneda: 'Currency code for prices, like USD.',
     link: 'Site link without the code, like https://example.github.io/training/att/. Used by "Copy the link for reps".',
+    max_intentos: 'How many times each rep can take the exam with this week\'s code. Empty: no limit.',
+    mezclar_opciones: 'YES: the answer options show in a different order for each rep. NO: always in the order of Preguntas.',
   };
   const columnas = encabezados_(hoja);
   let ayuda = columnas.indexOf('about') + 1;
@@ -446,7 +471,9 @@ function pasarSiAYes_(libro) {
   };
   cambiar(libro.getSheetByName('Preguntas'), 'activa');
   const config = libro.getSheetByName('Config');
-  cambiar(config, 'valor', filasConValor_(config, 'clave', 'mostrar_respuestas'));
+  for (const clave of ['mostrar_respuestas', 'mezclar_opciones']) {
+    cambiar(config, 'valor', filasConValor_(config, 'clave', clave));
+  }
 }
 
 function armarInicio_(libro, f) {
@@ -621,6 +648,14 @@ function listasYNotas_(libro) {
   const config = libro.getSheetByName('Config');
   const [filaMostrar] = filasConValor_(config, 'clave', 'mostrar_respuestas');
   if (filaMostrar) config.getRange(filaMostrar, 2).setDataValidation(regla_(['YES', 'NO'], 'YES to show the right answers after the exam.'));
+  const [filaMezclar] = filasConValor_(config, 'clave', 'mezclar_opciones');
+  if (filaMezclar) config.getRange(filaMezclar, 2).setDataValidation(regla_(['YES', 'NO'], 'YES to show the options in a different order for each rep.'));
+  const [filaIntentos] = filasConValor_(config, 'clave', 'max_intentos');
+  if (filaIntentos) {
+    config.getRange(filaIntentos, 2).setDataValidation(SpreadsheetApp.newDataValidation()
+      .requireNumberBetween(1, 99).setAllowInvalid(false)
+      .setHelpText('A whole number from 1 to 99, or leave it empty for no limit.').build());
+  }
 
   for (const [nombre, notas] of Object.entries(NOTAS)) {
     const hoja = libro.getSheetByName(nombre);
@@ -656,6 +691,7 @@ function ordenarPestanas_(libro) {
     ['Contenido', '#0057B8'], ['Preguntas', '#0057B8'], ['Planes', '#0057B8'], ['Precios', '#0057B8'],
     ['PromosEquipos', '#0057B8'], ['Descuentos', '#0057B8'], [PANEL.guia, '#009FDB'],
     ['Config', '#5B6B7F'], ['Resultados', '#9AA7B6'], ['Detalle', '#9AA7B6'], ['Resumen', '#9AA7B6'],
+    ['Errores', '#9AA7B6'],
   ];
   orden.forEach(([nombre, color], i) => {
     const hoja = libro.getSheetByName(nombre);
@@ -681,7 +717,8 @@ function proteger_(libro) {
   // Los datos que escribe el sitio quedan bloqueados de verdad: solo el dueño (y el script, que corre
   // como el dueño) puede cambiarlos. Los team leads los leen en Home, People, Rep review y Question report.
   const yo = Session.getEffectiveUser();
-  for (const nombre of ['Resultados', 'Detalle', 'Resumen']) {
+  for (const nombre of ['Resultados', 'Detalle', 'Resumen', 'Errores']) {
+    if (!libro.getSheetByName(nombre)) continue;
     const proteccion = libro.getSheetByName(nombre).protect()
       .setDescription(DESCRIPCION_PROTECCION + ' the site writes here. Only the owner can edit it.');
     proteccion.addEditor(yo);

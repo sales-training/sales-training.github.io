@@ -189,6 +189,7 @@ test('doGet aplica la vigencia con la zona horaria del Sheet', () => {
   const libro = {
     getSpreadsheetTimeZone: () => 'Europe/Madrid',
     getSheetByName(nombre) {
+      if (nombre !== 'Config' && !tablas[nombre]) return null;
       lecturas.push(nombre);
       const filas = nombre === 'Config'
         ? Object.entries(config).map(([clave, valor]) => ({ clave, valor }))
@@ -735,11 +736,11 @@ test('una clave sin texto deja el examen no disponible desde el GET, antes de em
 test('el Resumen agrupa por encabezado aunque las columnas de Detalle estén reordenadas', () => {
   const normal = formulasResumen_('fecha codigo nombre intento id_pregunta tema respuesta correcta acierto id_intento'.split(' '));
   assert.match(normal.A1, /select E, F, count\(I\), avg\(I\)/);
-  assert.match(normal.A1, /Detalle!A:J/);
+  assert.match(normal.A1, /'Answers'!A:J/);
   const movidas = formulasResumen_('intento nombre fecha codigo tema id_pregunta acierto respuesta correcta'.split(' '));
   assert.match(movidas.A1, /select F, E, count\(G\), avg\(G\) where F <> '' group by F, E/);
   assert.match(movidas.F1, /select E, count\(G\)/);
-  assert.match(movidas.A1, /COUNT\(Detalle!G2:G\)/);
+  assert.match(movidas.A1, /COUNT\('Answers'!G2:G\)/);
 });
 
 test('una pregunta activa sin b, enunciado o id deja el examen no disponible, no lo achica', () => {
@@ -751,7 +752,7 @@ test('una pregunta activa sin b, enunciado o id deja el examen no disponible, no
     assert.deepEqual(respuesta.preguntas, [], campo);
     const problemas = problemasExamen_(tablas.Preguntas, config, hoy);
     assert.equal(problemas.length, 1, campo);
-    assert.match(problemas[0], new RegExp('row 3.*' + campo), campo);
+    assert.match(problemas[0], new RegExp('Questions row 3.*' + (campo === 'pregunta' ? 'question' : campo)), campo);
     assert.equal(gradeExam(tablas.Preguntas, { X01: 'A' }, { ...config, hoy }).error, 'examen_no_disponible', campo);
   }
   // Una fila inactiva o vencida incompleta no molesta.
@@ -850,6 +851,7 @@ test('el GET guarda el material en caché y lo arma de nuevo tras una edición',
   const libro = {
     getSpreadsheetTimeZone: () => 'America/New_York',
     getSheetByName(nombre) {
+      if (nombre !== 'Config' && !tablas[nombre]) return null;
       if (nombre !== 'Config') lecturas++;
       const filas = nombre === 'Config'
         ? Object.entries(config).map(([clave, valor]) => ({ clave, valor }))
@@ -895,4 +897,49 @@ test('un examen_cambiado invalida el material en caché', () => {
   assert.equal(generacion(), null);
   assert.equal(post({ version: 'version-vieja-0000000' }).error, 'examen_cambiado');
   assert.ok(generacion());
+});
+
+test('un Sheet en inglés (pestañas, columnas, claves y tipos) publica lo mismo que uno en español', () => {
+  const contexto = runInNewContext(codigoFuente + '\n({ PESTANAS, COLUMNAS_EN, CLAVES_CONFIG_EN, TIPOS_EN });', {});
+  const armar = ingles => {
+    const tablas = crearTablas();
+    tablas.Contenido[0] = { ...tablas.Contenido[0], tipo: 'tarjetas', texto: 'S | Smile | Contagious.' };
+    const traducir = nombre => ingles ? contexto.COLUMNAS_EN[nombre] || nombre : nombre;
+    const libro = {
+      getSpreadsheetTimeZone: () => 'America/New_York',
+      getSheetByName(pestana) {
+        const nombre = ingles
+          ? Object.keys(contexto.PESTANAS).find(interno => contexto.PESTANAS[interno] === pestana)
+          : pestana;
+        if (!nombre || (nombre !== 'Config' && !tablas[nombre])) return null;
+        const filas = nombre === 'Config'
+          ? Object.entries(config).map(([clave, valor]) => ({ clave: ingles ? contexto.CLAVES_CONFIG_EN[clave] || clave : clave, valor }))
+          : tablas[nombre].map(fila => ingles && 'tipo' in fila ? { ...fila, tipo: contexto.TIPOS_EN[fila.tipo] || fila.tipo } : fila);
+        const columnas = Object.keys(filas[0]);
+        const valores = [columnas.map(traducir), ...filas.map(fila => columnas.map(columna => fila[columna]))];
+        return { getDataRange: () => ({ getValues: () => valores }) };
+      },
+    };
+    const { doGet } = runInNewContext(codigoFuente + '\n({ doGet });', {
+      PropertiesService: simularPropiedades(),
+      CacheService: simularCache(),
+      LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+      SpreadsheetApp: { getActiveSpreadsheet: () => libro },
+      Session: { getScriptTimeZone: () => 'America/New_York' },
+      Utilities: {
+        formatDate: () => hoy, computeHmacSha256Signature: firmaHmac, getUuid: () => 'uuid-de-prueba',
+        base64EncodeWebSafe: bytes => bytes.toString('base64url'), Charset: { UTF_8: 'utf8' },
+      },
+      ContentService: { createTextOutput: texto => ({ setMimeType: () => texto }), MimeType: { JSON: 'json' } },
+    });
+    return JSON.parse(doGet({ parameter: { codigo: config.codigo_semana } }));
+  };
+  const espanol = armar(false);
+  const ingles = armar(true);
+  assert.equal(espanol.ok, true);
+  assert.ok(espanol.contenido.some(bloque => bloque.tipo === 'tarjetas'));
+  // La versión del examen usa una clave al azar por entorno: se compara todo lo demás.
+  delete espanol.version;
+  delete ingles.version;
+  assert.deepEqual(ingles, espanol);
 });

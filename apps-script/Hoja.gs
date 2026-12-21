@@ -16,9 +16,8 @@ const TITULOS = {
 };
 const ENCABEZADOS_TABLA = ['Topic', 'Question'];
 
-const TIPOS_BLOQUE = ['texto', 'pasos', 'acronimo', 'dialogo', 'guion', 'positivo', 'negativo',
-  'cifras', 'ciclo', 'nota', 'tabla', 'calculadora', 'tarjetas', 'clasificar', 'ordenar',
-  'escenario', 'revelar', 'buscador', 'embudo', 'impulso', 'semana'];
+// Tipos de bloque como se escriben en Content (en inglés; Code.gs los pasa al nombre interno).
+const TIPOS_BLOQUE = Object.values(TIPOS_EN);
 const ICONOS = ['hand', 'clock', 'smile', 'smartphone', 'message-circle', 'wind', 'repeat', 'eye',
   'trophy', 'door-open', 'zap', 'trending-up', 'target', 'calculator', 'users', 'party-popper'];
 
@@ -48,7 +47,7 @@ const NOTAS = {
     c: 'Option C (optional).',
     d: 'Option D (optional).',
     correcta: 'Letter of the right answer. That option must have text.',
-    explicacion: 'Why it is right. Reps see it after the exam if "mostrar_respuestas" is YES in Config.',
+    explicacion: 'Why it is right. Reps see it after the exam if "show_answers" is YES in Config.',
     desde: 'Optional. First day the question is used.',
     hasta: 'Optional. Last day the question is used.',
     seccion: 'Optional. Section that reviews this topic. Reps get a button to go back to it.',
@@ -133,9 +132,9 @@ function nuevoCodigoSemana() {
   const bloqueo = LockService.getScriptLock();
   bloqueo.waitLock(10000);
   try {
-    const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Config');
+    const hoja = hoja_(SpreadsheetApp.getActiveSpreadsheet(), 'Config');
     const [fila] = filasConValor_(hoja, 'clave', 'codigo_semana');
-    if (!fila) throw new Error('Config needs a row "codigo_semana".');
+    if (!fila) throw new Error('Config needs a row "weekly_code".');
     hoja.getRange(fila, encabezados_(hoja).indexOf('valor') + 1).setValue(generarCodigo_());
     SpreadsheetApp.flush();
   } finally {
@@ -161,23 +160,23 @@ function abrirGuia() {
 
 // ---------- Fórmulas (texto puro, se prueban sin Sheets) ----------
 
-// Rango de una columna por su encabezado, desde la fila 2: "Resultados!C2:C".
+// Rango de una columna por su nombre interno, desde la fila 2: "'Results'!C2:C".
 function columna_(pestana, columnas, nombre) {
   const indice = columnas.indexOf(nombre);
-  if (indice < 0) throw new Error(pestana + ' needs a column "' + nombre + '".');
+  if (indice < 0) throw new Error(pestana + ' needs a column "' + (COLUMNAS_EN[nombre] || nombre) + '".');
   const letra = letraColumna_(indice + 1);
   return "'" + pestana + "'!" + letra + '2:' + letra;
 }
 
-const CODIGO_ACTUAL = 'INDEX(Config!B:B,MATCH("codigo_semana",Config!A:A,0))';
+const CODIGO_ACTUAL = 'INDEX(Config!B:B,MATCH("weekly_code",Config!A:A,0))';
 const LINK_SITIO = 'IFERROR(INDEX(Config!B:B,MATCH("link",Config!A:A,0)),"")';
 // Rep review guarda en H1 la clave del vendedor elegido y en H2:H la lista para elegir.
 const CELDA_CLAVE_VENDEDOR = '$H$1';
 
 function formulasPanel_(columnas) {
-  const R = nombre => columna_('Resultados', columnas.Resultados, nombre);
-  const D = nombre => columna_('Detalle', columnas.Detalle, nombre);
-  const P = nombre => columna_('Preguntas', columnas.Preguntas, nombre);
+  const R = nombre => columna_(PESTANAS.Resultados, columnas.Resultados, nombre);
+  const D = nombre => columna_(PESTANAS.Detalle, columnas.Detalle, nombre);
+  const P = nombre => columna_(PESTANAS.Preguntas, columnas.Preguntas, nombre);
   // Una persona = la columna `persona` que escribe el servidor (sin tildes ni espacios de más).
   // Filas anteriores a esa columna caen al nombre en minúsculas. Siempre dentro de ARRAYFORMULA.
   const clave = H => `IF(${H('persona')}<>"",${H('persona')},LOWER(TRIM(${H('nombre')})))`;
@@ -189,7 +188,7 @@ function formulasPanel_(columnas) {
   const semana = (columna, selector) => `((${selector}="${TODAS_LAS_SEMANAS}")+(${columna}=${CODIGO_ACTUAL}))*(${columna}<>"")>0`;
   // Textos para leer los informes sin códigos. Primero lo que vio el vendedor (guardado en Detalle);
   // si la fila es anterior a esas columnas, el banco actual.
-  const pregunta = i => `IFERROR(INDEX(${P('pregunta')},MATCH(${i},${P('id')},0)),"(question no longer in Preguntas)")`;
+  const pregunta = i => `IFERROR(INDEX(${P('pregunta')},MATCH(${i},${P('id')},0)),"(question no longer in Questions)")`;
   const opcion = (i, letra) => `IFERROR(INDEX(HSTACK(${P('a')},${P('b')},${P('c')},${P('d')}),MATCH(${i},${P('id')},0),MATCH(${letra},{"A","B","C","D"},0)),${letra})`;
   const seccion = i => `IFERROR(INDEX(${P('seccion')},MATCH(${i},${P('id')},0))&"","")`;
   // El texto más reciente guardado de una pregunta, entre las filas que cumplen `filtro`.
@@ -275,27 +274,27 @@ function formulasPanel_(columnas) {
 
 // Ejemplos de la guía: inventados, uno por tipo de bloque.
 const GUIA_BLOQUES = [
-  ['texto', 'Plain text. A line that starts with "- " is a bullet.', 'Prepare together.\n- Pick a partner\n- Choose roles'],
-  ['pasos', 'One step per line: title | detail (detail is optional).', 'Listen | Ask one question\nPause'],
-  ['acronimo', 'One letter per line: letter | word | explanation.', 'A | Ask | Ask permission\nS | Study | Listen for a priority'],
-  ['dialogo', 'One turn per line: Name: what they say. A line without a name is a stage note.', 'Rep: Is now a good time?\nWait for a reply.\nCustomer: Yes.'],
-  ['guion', 'A line to say word for word.', 'Would a short trial help?'],
-  ['positivo', 'Things to do, one per line.', 'Ask permission\nListen first'],
-  ['negativo', 'Things to avoid, one per line.', 'Interrupt\nAssume agreement'],
-  ['cifras', 'One number per line: value | label.', '6 | Greetings\n3 | Conversations'],
-  ['ciclo', 'Steps that repeat, one per line, in order.', 'Role-play\nShare feedback\nSwap roles'],
-  ['nota', 'A short reminder.', 'Confirm a time together.'],
-  ['tabla', 'A table: one row per line, headers on the first line, cells separated by " | ".', 'Signal | Next step\nReady | Agree on a trial'],
-  ['calculadora', 'Break-even calculator. One monthly expense per line. "# 1-4 | 150" is a pay level by customers per week, "# 9+ | 200" the top level, "= text" the condition shown under the table.', 'Rent\nFood\nCar note\n# 1-4 | 150\n# 5+ | 165\n= Only with autopay'],
-  ['tarjetas', 'Flip cards, one per line: front | title | detail.', "S | Smile | It's contagious."],
-  ['clasificar', 'Sorting game. First line: the categories. Then one phrase per line: phrase | category.', 'Buying sign | Not interested\nComes outside the door | Buying sign'],
-  ['ordenar', 'Put in order. The steps in the right order, one per line (title | detail).', "3 yes's\nBuild impulse\nAsk for the business"],
-  ['escenario', 'Scenario. First line: the situation. Then options: "+ right answer | why" or "- wrong answer | why".', "Prospect: I can't talk now.\n+ Offer to come back | They're busy.\n- Pitch anyway | Burns the bridge."],
-  ['revelar', 'Practice out loud: lines show one at a time. "Name: text" shows as a chat.', "Rep: Hey, how's it going?\nRep: How many lines do you have?"],
-  ['buscador', 'Like a table. Reps pick a value of the first column and see its rows; the last column stands out.', 'Customer has | New phone | Price\nPhone K2 | Phone K5 | $4.50'],
-  ['embudo', 'Funnel: value | stage, one per line. A slider moves the first stage and the rest follow.', '100 | Doors knocked\n2 | Sales'],
-  ['impulso', 'Yes train: one yes question per line. "= text" is the final message.', 'Do you have your ID on you?\n= Now ask for the business.'],
-  ['semana', 'Weekly schedule: Day | start | end | note, one day per line, day names in English. "Off" for a day off.', 'Monday | 10:00 AM | 8:00 PM\nSaturday | 10:00 AM | 7:00 PM | Optional\nSunday | Off'],
+  [TIPOS_EN.texto, 'Plain text. A line that starts with "- " is a bullet.', 'Prepare together.\n- Pick a partner\n- Choose roles'],
+  [TIPOS_EN.pasos, 'One step per line: title | detail (detail is optional).', 'Listen | Ask one question\nPause'],
+  [TIPOS_EN.acronimo, 'One letter per line: letter | word | explanation.', 'A | Ask | Ask permission\nS | Study | Listen for a priority'],
+  [TIPOS_EN.dialogo, 'One turn per line: Name: what they say. A line without a name is a stage note.', 'Rep: Is now a good time?\nWait for a reply.\nCustomer: Yes.'],
+  [TIPOS_EN.guion, 'A line to say word for word.', 'Would a short trial help?'],
+  [TIPOS_EN.positivo, 'Things to do, one per line.', 'Ask permission\nListen first'],
+  [TIPOS_EN.negativo, 'Things to avoid, one per line.', 'Interrupt\nAssume agreement'],
+  [TIPOS_EN.cifras, 'One number per line: value | label.', '6 | Greetings\n3 | Conversations'],
+  [TIPOS_EN.ciclo, 'Steps that repeat, one per line, in order.', 'Role-play\nShare feedback\nSwap roles'],
+  [TIPOS_EN.nota, 'A short reminder.', 'Confirm a time together.'],
+  [TIPOS_EN.tabla, 'A table: one row per line, headers on the first line, cells separated by " | ".', 'Signal | Next step\nReady | Agree on a trial'],
+  [TIPOS_EN.calculadora, 'Break-even calculator. One monthly expense per line. "# 1-4 | 150" is a pay level by customers per week, "# 9+ | 200" the top level, "= text" the condition shown under the table.', 'Rent\nFood\nCar note\n# 1-4 | 150\n# 5+ | 165\n= Only with autopay'],
+  [TIPOS_EN.tarjetas, 'Flip cards, one per line: front | title | detail.', "S | Smile | It's contagious."],
+  [TIPOS_EN.clasificar, 'Sorting game. First line: the categories. Then one phrase per line: phrase | category.', 'Buying sign | Not interested\nComes outside the door | Buying sign'],
+  [TIPOS_EN.ordenar, 'Put in order. The steps in the right order, one per line (title | detail).', "3 yes's\nBuild impulse\nAsk for the business"],
+  [TIPOS_EN.escenario, 'Scenario. First line: the situation. Then options: "+ right answer | why" or "- wrong answer | why".', "Prospect: I can't talk now.\n+ Offer to come back | They're busy.\n- Pitch anyway | Burns the bridge."],
+  [TIPOS_EN.revelar, 'Practice out loud: lines show one at a time. "Name: text" shows as a chat.', "Rep: Hey, how's it going?\nRep: How many lines do you have?"],
+  [TIPOS_EN.buscador, 'Like a table. Reps pick a value of the first column and see its rows; the last column stands out.', 'Customer has | New phone | Price\nPhone K2 | Phone K5 | $4.50'],
+  [TIPOS_EN.embudo, 'Funnel: value | stage, one per line. A slider moves the first stage and the rest follow.', '100 | Doors knocked\n2 | Sales'],
+  [TIPOS_EN.impulso, 'Yes train: one yes question per line. "= text" is the final message.', 'Do you have your ID on you?\n= Now ask for the business.'],
+  [TIPOS_EN.semana, 'Weekly schedule: Day | start | end | note, one day per line, day names in English. "Off" for a day off.', 'Monday | 10:00 AM | 8:00 PM\nSaturday | 10:00 AM | 7:00 PM | Optional\nSunday | Off'],
 ];
 
 // ---------- Armado ----------
@@ -308,11 +307,11 @@ function prepararHoja() {
   bloqueo.waitLock(10000);
   try {
     instalar_(libro);
-    asegurarConfig_(libro.getSheetByName('Config'));
+    asegurarConfig_(hoja_(libro, 'Config'));
     pasarSiAYes_(libro);
     completarPersona_(libro);
     const columnas = Object.fromEntries(['Resultados', 'Detalle', 'Preguntas', 'Contenido']
-      .map(nombre => [nombre, encabezados_(libro.getSheetByName(nombre))]));
+      .map(nombre => [nombre, encabezados_(hoja_(libro, nombre))]));
     const formulas = formulasPanel_(columnas);
     armarInicio_(libro, formulas);
     armarPersonas_(libro, formulas);
@@ -363,7 +362,8 @@ const PESTANAS_MATERIAL = ['Contenido', 'Planes', 'Precios', 'PromosEquipos', 'D
 
 // Disparador simple: corre solo con cada edición.
 function onEdit(e) {
-  const nombre = e?.range?.getSheet().getName();
+  const pestana = e?.range?.getSheet().getName();
+  const nombre = PESTANA_INTERNA[pestana] || pestana;
   if (!PESTANAS_MATERIAL.includes(nombre)) return;
   invalidarMaterial_();
   if (nombre === 'Preguntas' || nombre === 'Config') escribirEstadoExamen_(e.source);
@@ -389,7 +389,7 @@ function programarRevisionDiaria_() {
 // Solo se escriben celdas vacías; nunca se inventan los textos que no se guardaron.
 function completarPersona_(libro) {
   for (const nombre of ['Resultados', 'Detalle']) {
-    const hoja = libro.getSheetByName(nombre);
+    const hoja = hoja_(libro, nombre);
     const enc = encabezados_(hoja);
     const iNombre = enc.indexOf('nombre');
     const iPersona = enc.indexOf('persona');
@@ -429,7 +429,7 @@ function encabezadoTabla_(rango, valores) {
 function asegurarConfig_(hoja) {
   // Claves agregadas después: se crean con el valor que deja todo como antes.
   for (const [clave, valor] of [['link', ''], ['max_intentos', ''], ['mezclar_opciones', 'YES']]) {
-    if (!filasConValor_(hoja, 'clave', clave).length) hoja.appendRow([clave, valor]);
+    if (!filasConValor_(hoja, 'clave', clave).length) hoja.appendRow([CLAVES_CONFIG_EN[clave] || clave, valor]);
   }
   const ayudas = {
     titulo: 'Title of the training.',
@@ -439,7 +439,7 @@ function asegurarConfig_(hoja) {
     moneda: 'Currency code for prices, like USD.',
     link: 'Site link without the code, like https://example.github.io/. Used by "Copy the link for reps".',
     max_intentos: 'How many times each rep can take the exam with this week\'s code. Empty: no limit.',
-    mezclar_opciones: 'YES: the answer options show in a different order for each rep. NO: always in the order of Preguntas.',
+    mezclar_opciones: 'YES: the answer options show in a different order for each rep. NO: always in the order of Questions.',
   };
   const columnas = encabezados_(hoja);
   let ayuda = columnas.indexOf('about') + 1;
@@ -447,7 +447,7 @@ function asegurarConfig_(hoja) {
     ayuda = columnas.length + 1;
     hoja.getRange(1, ayuda).setValue('about');
   }
-  const claves = hoja.getRange(2, 1, Math.max(hoja.getLastRow() - 1, 1), 1).getValues().map(fila => limpiarTexto_(fila[0]));
+  const claves = hoja.getRange(2, 1, Math.max(hoja.getLastRow() - 1, 1), 1).getValues().map(fila => claveInterna_(limpiarTexto_(fila[0])));
   claves.forEach((clave, i) => {
     if (ayudas[clave]) hoja.getRange(i + 2, ayuda).setValue(ayudas[clave]).setFontColor('#5B6B7F').setWrap(true);
   });
@@ -469,8 +469,8 @@ function pasarSiAYes_(libro) {
       if (v === 'SI' || v === 'SÍ') hoja.getRange(i + 2, indice + 1).setValue('YES');
     });
   };
-  cambiar(libro.getSheetByName('Preguntas'), 'activa');
-  const config = libro.getSheetByName('Config');
+  cambiar(hoja_(libro, 'Preguntas'), 'activa');
+  const config = hoja_(libro, 'Config');
   for (const clave of ['mostrar_respuestas', 'mezclar_opciones']) {
     cambiar(config, 'valor', filasConValor_(config, 'clave', clave));
   }
@@ -606,8 +606,8 @@ function armarVendedor_(libro, f) {
 
 function armarGuia_(libro) {
   const hoja = hojaLimpia_(libro, PANEL.guia);
-  titulo_(hoja, 'Block guide', 'How to write the "texto" cell for each "tipo" in Contenido. In a cell, press Ctrl+Enter (Cmd+Enter on Mac) for a new line.');
-  encabezadoTabla_(hoja.getRange('A4:C4'), ['tipo', 'What it shows and how to write it', 'Example (copy it)']);
+  titulo_(hoja, 'Block guide', 'How to write the "text" cell for each "type" in Content. In a cell, press Ctrl+Enter (Cmd+Enter on Mac) for a new line.');
+  encabezadoTabla_(hoja.getRange('A4:C4'), ['type', 'What it shows and how to write it', 'Example (copy it)']);
   hoja.getRange(5, 1, GUIA_BLOQUES.length, 3).setValues(GUIA_BLOQUES).setWrap(true).setVerticalAlignment('top');
   hoja.getRange(5, 1, GUIA_BLOQUES.length, 1).setFontWeight('bold');
   hoja.getRange(5, 3, GUIA_BLOQUES.length, 1).setFontFamily('Roboto Mono').setBackground('#F5F7FA');
@@ -626,8 +626,8 @@ function columnaDatos_(hoja, nombre) {
 }
 
 function listasYNotas_(libro) {
-  const contenido = libro.getSheetByName('Contenido');
-  const preguntas = libro.getSheetByName('Preguntas');
+  const contenido = hoja_(libro, 'Contenido');
+  const preguntas = hoja_(libro, 'Preguntas');
   columnaDatos_(contenido, 'tipo')?.setDataValidation(regla_(TIPOS_BLOQUE, 'Pick a block type. See the "Block guide" tab.'));
   columnaDatos_(contenido, 'icono')?.setDataValidation(regla_(ICONOS, 'Optional. Pick an icon for the section.'));
   columnaDatos_(preguntas, 'activa')?.setDataValidation(regla_(['YES', 'NO'], 'YES to use it in the exam.'));
@@ -636,16 +636,16 @@ function listasYNotas_(libro) {
   if (secciones) {
     columnaDatos_(preguntas, 'seccion')?.setDataValidation(SpreadsheetApp.newDataValidation()
       .requireValueInRange(secciones, true).setAllowInvalid(true)
-      .setHelpText('Optional. A section name from Contenido, or Plans and prices, Phone deals, Discounts.').build());
+      .setHelpText('Optional. A section name from Content, or Plans and prices, Phone deals, Discounts.').build());
   }
   for (const nombre of ['Contenido', 'Preguntas', 'Planes', 'Precios', 'PromosEquipos', 'Descuentos']) {
-    const hoja = libro.getSheetByName(nombre);
+    const hoja = hoja_(libro, nombre);
     for (const fecha of ['desde', 'hasta']) {
       columnaDatos_(hoja, fecha)?.setDataValidation(SpreadsheetApp.newDataValidation().requireDate()
         .setAllowInvalid(true).setHelpText('Optional. A date, like 12/31/2026.').build());
     }
   }
-  const config = libro.getSheetByName('Config');
+  const config = hoja_(libro, 'Config');
   const [filaMostrar] = filasConValor_(config, 'clave', 'mostrar_respuestas');
   if (filaMostrar) config.getRange(filaMostrar, 2).setDataValidation(regla_(['YES', 'NO'], 'YES to show the right answers after the exam.'));
   const [filaMezclar] = filasConValor_(config, 'clave', 'mezclar_opciones');
@@ -658,7 +658,7 @@ function listasYNotas_(libro) {
   }
 
   for (const [nombre, notas] of Object.entries(NOTAS)) {
-    const hoja = libro.getSheetByName(nombre);
+    const hoja = hoja_(libro, nombre);
     encabezados_(hoja).forEach((columna, i) => {
       if (notas[columna]) hoja.getRange(1, i + 1).setNote(notas[columna]);
     });
@@ -667,7 +667,7 @@ function listasYNotas_(libro) {
   // Lectura cómoda: textos largos con salto de línea y columnas más anchas.
   const anchos = { Contenido: { texto: 420, titulo: 200, seccion: 200 }, Preguntas: { pregunta: 320, explicacion: 280 } };
   for (const [nombre, columnas] of Object.entries(anchos)) {
-    const hoja = libro.getSheetByName(nombre);
+    const hoja = hoja_(libro, nombre);
     const enc = encabezados_(hoja);
     for (const [columna, ancho] of Object.entries(columnas)) {
       const i = enc.indexOf(columna);
@@ -679,7 +679,7 @@ function listasYNotas_(libro) {
   // Columnas técnicas: las usa el sitio, no las personas.
   const ocultar = { Resultados: ['id_intento', 'huella', 'recibo', 'version'], Detalle: ['id_intento', 'version'] };
   for (const [nombre, columnas] of Object.entries(ocultar)) {
-    const hoja = libro.getSheetByName(nombre);
+    const hoja = hoja_(libro, nombre);
     const enc = encabezados_(hoja);
     for (const columna of columnas) if (enc.includes(columna)) hoja.hideColumns(enc.indexOf(columna) + 1);
   }
@@ -694,14 +694,14 @@ function ordenarPestanas_(libro) {
     ['Errores', '#9AA7B6'],
   ];
   orden.forEach(([nombre, color], i) => {
-    const hoja = libro.getSheetByName(nombre);
+    const hoja = hoja_(libro, nombre);
     if (!hoja) return;
     hoja.setTabColor(color);
     libro.setActiveSheet(hoja);
     libro.moveActiveSheet(i + 1);
   });
   // "Question report" reemplaza a Resumen para las personas; Resumen sigue al día por si se necesita.
-  libro.getSheetByName('Resumen')?.hideSheet();
+  hoja_(libro, 'Resumen')?.hideSheet();
 }
 
 // Protección con advertencia: no bloquea a nadie, pero pregunta antes de cambiar algo delicado.
@@ -718,8 +718,8 @@ function proteger_(libro) {
   // como el dueño) puede cambiarlos. Los team leads los leen en Home, People, Rep review y Question report.
   const yo = Session.getEffectiveUser();
   for (const nombre of ['Resultados', 'Detalle', 'Resumen', 'Errores']) {
-    if (!libro.getSheetByName(nombre)) continue;
-    const proteccion = libro.getSheetByName(nombre).protect()
+    if (!hoja_(libro, nombre)) continue;
+    const proteccion = hoja_(libro, nombre).protect()
       .setDescription(DESCRIPCION_PROTECCION + ' the site writes here. Only the owner can edit it.');
     proteccion.addEditor(yo);
     proteccion.removeEditors(proteccion.getEditors().filter(editor => editor.getEmail() !== yo.getEmail()));
@@ -732,9 +732,9 @@ function proteger_(libro) {
     if (editables[nombre]) proteccion.setUnprotectedRanges(editables[nombre].map(celda => hoja.getRange(celda)));
   }
   for (const nombre of ['Contenido', 'Preguntas', 'Planes', 'Precios', 'PromosEquipos', 'Descuentos']) {
-    const hoja = libro.getSheetByName(nombre);
+    const hoja = hoja_(libro, nombre);
     avisar(hoja.getRange(1, 1, 1, hoja.getMaxColumns()), 'the site reads these column names. Do not rename them.');
   }
-  const config = libro.getSheetByName('Config');
+  const config = hoja_(libro, 'Config');
   avisar(config.getRange('A:A'), 'the site reads these setting names. Change only the values in column B.');
 }

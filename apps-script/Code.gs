@@ -17,6 +17,110 @@ const MAX_ERRORES_MINUTO = 20;
 const MAX_ERRORES_PENDIENTES = 50;
 // Identificador que crea el navegador por examen; se repite en cada "Try again".
 const PATRON_ID_INTENTO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// ---------- Nombres del Sheet en inglés ----------
+// El código usa nombres internos (en español); el Sheet que ven y editan las personas usa estos
+// nombres en inglés. Leer acepta los dos, así una hoja vieja sigue funcionando hasta que
+// prepararHoja (o setup) la pase al inglés sin tocar los datos.
+const PESTANAS = {
+  Contenido: 'Content', Preguntas: 'Questions', Planes: 'Plans', Precios: 'Prices',
+  PromosEquipos: 'PhoneDeals', Descuentos: 'Discounts', Config: 'Config', Resultados: 'Results',
+  Detalle: 'Answers', Resumen: 'Summary', Errores: 'Errors',
+};
+// Encabezados de columna. Los que no están aquí se llaman igual en los dos idiomas.
+const COLUMNAS_EN = {
+  clave: 'key', valor: 'value', orden: 'order', seccion: 'section', titulo: 'title', tipo: 'type',
+  texto: 'text', desde: 'from', hasta: 'until', icono: 'icon', producto: 'product', incluye: 'includes',
+  notas: 'notes', lineas: 'lines', precio: 'price', categoria: 'category', equipo: 'device',
+  descuento: 'discount', mensual: 'monthly', condicion: 'condition', nombre: 'name', aplica_a: 'applies_to',
+  activa: 'active', tema: 'topic', pregunta: 'question', correcta: 'correct_option', explicacion: 'explanation',
+  fecha: 'date', codigo: 'code', intento: 'attempt', nota: 'score', correctas: 'correct_count',
+  aprobado: 'passed', duracion_seg: 'duration_sec', falladas: 'missed', id_intento: 'attempt_id',
+  huella: 'fingerprint', recibo: 'receipt', persona: 'person', id_pregunta: 'question_id',
+  respuesta: 'answer', acierto: 'is_correct', pregunta_texto: 'question_text',
+  respuesta_texto: 'answer_text', correcta_texto: 'correct_text', donde: 'where',
+};
+// Claves de Config (columna key).
+const CLAVES_CONFIG_EN = {
+  titulo: 'title', codigo_semana: 'weekly_code', nota_minima: 'passing_score',
+  mostrar_respuestas: 'show_answers', moneda: 'currency', max_intentos: 'max_attempts',
+  mezclar_opciones: 'shuffle_options',
+};
+// Tipos de bloque de Content (columna type). El sitio sigue recibiendo el nombre interno.
+const TIPOS_EN = {
+  texto: 'text', pasos: 'steps', acronimo: 'acronym', dialogo: 'dialogue', guion: 'script',
+  positivo: 'do', negativo: 'avoid', cifras: 'numbers', ciclo: 'cycle', nota: 'note', tabla: 'table',
+  calculadora: 'calculator', tarjetas: 'cards', clasificar: 'categorize', ordenar: 'sequence',
+  escenario: 'scenario', revelar: 'reveal', buscador: 'finder', embudo: 'funnel', impulso: 'yes_train',
+  semana: 'week',
+};
+const invertir_ = mapa => Object.fromEntries(Object.entries(mapa).map(([es, en]) => [en, es]));
+const PESTANA_INTERNA = invertir_(PESTANAS);
+const COLUMNA_INTERNA = invertir_(COLUMNAS_EN);
+const CLAVE_INTERNA = invertir_(CLAVES_CONFIG_EN);
+const TIPO_INTERNO = invertir_(TIPOS_EN);
+
+const columnaInterna_ = texto => COLUMNA_INTERNA[texto] || texto;
+const claveInterna_ = texto => CLAVE_INTERNA[texto] || texto;
+const tipoInterno_ = texto => TIPO_INTERNO[String(texto).trim().toLowerCase()] || texto;
+
+// La pestaña por su nombre interno, se llame en inglés (lo normal) o todavía en español.
+function hoja_(libro, interno) {
+  return libro.getSheetByName(PESTANAS[interno] || interno) || libro.getSheetByName(interno);
+}
+
+// Una hoja sin pasar al inglés sigue recibiendo columnas en español, para no mezclar idiomas.
+function enEspanol_(hoja) {
+  const actuales = hoja.getLastColumn() ? hoja.getRange(1, 1, 1, hoja.getLastColumn()).getValues()[0].map(limpiarTexto_) : [];
+  return actuales.some(nombre => COLUMNAS_EN[nombre] && COLUMNAS_EN[nombre] !== nombre);
+}
+
+// Pasa una tabla inicial (nombres internos) a como se escribe en el Sheet.
+function filasEnIngles_(interno, filas) {
+  const [encabezado, ...resto] = filas;
+  const enc = encabezado.map(nombre => COLUMNAS_EN[nombre] || nombre);
+  const iTipo = encabezado.indexOf('tipo');
+  return [enc, ...resto.map(fila => fila.map((valor, i) => {
+    if (interno === 'Config' && i === 0) return CLAVES_CONFIG_EN[valor] || valor;
+    if (i === iTipo) return TIPOS_EN[valor] || valor;
+    return valor;
+  }))];
+}
+
+// Pasa una hoja vieja al inglés: nombres de pestañas, encabezados, claves de Config y tipos de
+// bloque. No toca datos ni fórmulas. Repetirla no cambia nada. El llamador tiene el bloqueo.
+function pasarAIngles_(libro) {
+  for (const [interno, ingles] of Object.entries(PESTANAS)) {
+    const vieja = libro.getSheetByName(interno);
+    if (vieja && interno !== ingles && !libro.getSheetByName(ingles)) vieja.setName(ingles);
+  }
+  for (const interno of Object.keys(PESTANAS)) {
+    // Resumen tiene fórmulas en la fila 1: las rehace actualizarResumen_.
+    const hoja = interno === 'Resumen' ? null : hoja_(libro, interno);
+    if (!hoja || !hoja.getLastColumn()) continue;
+    const rango = hoja.getRange(1, 1, 1, hoja.getLastColumn());
+    const formulas = rango.getFormulas()[0];
+    const actuales = rango.getValues()[0];
+    const nuevos = actuales.map((valor, i) => formulas[i] ? formulas[i] : (COLUMNAS_EN[limpiarTexto_(valor)] || valor));
+    if (nuevos.some((valor, i) => !formulas[i] && valor !== actuales[i])) {
+      nuevos.forEach((valor, i) => {
+        if (!formulas[i] && valor !== actuales[i]) hoja.getRange(1, i + 1).setValue(valor);
+      });
+    }
+    const traducirColumna = (columna, mapa) => {
+      const indice = encabezados_(hoja).indexOf(columna);
+      if (indice < 0 || hoja.getLastRow() < 2) return;
+      const celdas = hoja.getRange(2, indice + 1, hoja.getLastRow() - 1, 1);
+      const formulasColumna = celdas.getFormulas();
+      celdas.getValues().forEach(([valor], i) => {
+        const nuevo = mapa[limpiarTexto_(valor)];
+        if (nuevo && !formulasColumna[i][0]) hoja.getRange(i + 2, indice + 1).setValue(nuevo);
+      });
+    };
+    if (interno === 'Config') traducirColumna('clave', CLAVES_CONFIG_EN);
+    if (interno === 'Contenido') traducirColumna('tipo', TIPOS_EN);
+  }
+}
+
 // Columnas añadidas después de la v1. Se agregan al final para no mover las existentes.
 // Columnas que se agregan al final si faltan (hojas creadas con versiones anteriores).
 // persona: el nombre normalizado con que el servidor cuenta intentos; los informes agrupan por él.
@@ -141,24 +245,27 @@ function instalar_(libro, { primeraVez = false } = {}) {
     if (primeraVez || libro.getSpreadsheetLocale() !== 'en_US') libro.setSpreadsheetLocale('en_US');
     if (primeraVez) libro.setSpreadsheetTimeZone('America/New_York');
 
+    pasarAIngles_(libro);
     const tablas = tablasIniciales_();
-    const nombres = [...Object.keys(tablas), 'Resumen'];
+    const nombres = [...Object.keys(tablas), 'Resumen'].flatMap(nombre => [nombre, PESTANAS[nombre]]);
     const hojasAdicionales = libro.getSheets().filter(hoja => !nombres.includes(hoja.getName()));
     const [hojaInicial] = hojasAdicionales;
 
     for (const [nombre, filas] of Object.entries(tablas)) {
-      crearSiFalta_(libro, nombre, hoja => {
-        hoja.getRange(1, 1, filas.length, filas[0].length).setValues(filas);
+      if (hoja_(libro, nombre)) continue;
+      const enIngles = filasEnIngles_(nombre, filas);
+      crearSiFalta_(libro, PESTANAS[nombre], hoja => {
+        hoja.getRange(1, 1, enIngles.length, enIngles[0].length).setValues(enIngles);
       });
     }
-    asegurarTipoContenido_(libro.getSheetByName('Contenido'));
+    asegurarTipoContenido_(hoja_(libro, 'Contenido'));
     // `icono` es opcional: nombra el ícono de la sección (ver docs/SPEC.md).
-    asegurarColumnas_(libro.getSheetByName('Contenido'), ['icono']);
+    asegurarColumnas_(hoja_(libro, 'Contenido'), ['icono']);
     for (const [nombre, columnas] of Object.entries(COLUMNAS_INTENTO)) {
-      asegurarColumnas_(libro.getSheetByName(nombre), columnas);
+      asegurarColumnas_(hoja_(libro, nombre), columnas);
     }
     SpreadsheetApp.flush();
-    crearSiFalta_(libro, 'Resumen', escribirResumen_);
+    if (!hoja_(libro, 'Resumen')) crearSiFalta_(libro, PESTANAS.Resumen, escribirResumen_);
     if (hojasAdicionales.length === 1 &&
         /^(Sheet1|Hoja 1)$/.test(hojaInicial.getName()) &&
         hojaInicial.getLastRow() === 0) {
@@ -169,37 +276,43 @@ function instalar_(libro, { primeraVez = false } = {}) {
 }
 
 function asegurarTipoContenido_(hoja) {
-  const columnas = hoja.getRange(1, 1, 1, hoja.getLastColumn()).getValues()[0]
-    .map(nombre => String(nombre).trim());
+  const columnas = encabezados_(hoja);
   if (columnas.includes('tipo')) return;
   const titulo = columnas.indexOf('titulo') + 1;
-  if (!titulo) throw new Error('Contenido necesita la columna titulo');
+  if (!titulo) throw new Error('Content needs the column title');
   hoja.insertColumnAfter(titulo);
-  hoja.getRange(1, titulo + 1).setValue('tipo');
+  hoja.getRange(1, titulo + 1).setValue(enEspanol_(hoja) ? 'tipo' : COLUMNAS_EN.tipo);
 }
 
 // Añade al final los encabezados que falten. Repetirla no cambia nada.
+// Añade al final los encabezados que falten (nombres internos; se escriben en el idioma de la hoja).
+// Repetirla no cambia nada.
 function asegurarColumnas_(hoja, nombres) {
   const ancho = hoja.getLastColumn();
-  const actuales = hoja.getRange(1, 1, 1, ancho).getValues()[0].map(limpiarTexto_);
+  const actuales = encabezados_(hoja);
   const faltan = nombres.filter(nombre => !actuales.includes(nombre));
   if (!faltan.length) return;
+  const espanol = enEspanol_(hoja);
   const extra = ancho + faltan.length - hoja.getMaxColumns();
   if (extra > 0) hoja.insertColumnsAfter(hoja.getMaxColumns(), extra);
-  hoja.getRange(1, ancho + 1, 1, faltan.length).setValues([faltan]);
+  hoja.getRange(1, ancho + 1, 1, faltan.length)
+    .setValues([faltan.map(nombre => espanol ? nombre : COLUMNAS_EN[nombre] || nombre)]);
 }
 
+// Encabezados con su nombre interno, estén en inglés o en español.
 function encabezados_(hoja) {
-  return hoja.getRange(1, 1, 1, hoja.getLastColumn()).getValues()[0].map(limpiarTexto_);
+  return hoja.getRange(1, 1, 1, hoja.getLastColumn()).getValues()[0].map(nombre => columnaInterna_(limpiarTexto_(nombre)));
 }
 
-// Números de fila (desde 2) cuya columna tiene exactamente ese valor.
+// Números de fila (desde 2) cuya columna tiene exactamente ese valor. En la columna `clave` de
+// Config compara el nombre interno, así "weekly_code" y "codigo_semana" son la misma fila.
 function filasConValor_(hoja, columna, valor) {
   const indice = encabezados_(hoja).indexOf(columna);
   const ultima = hoja.getLastRow();
   if (indice < 0 || ultima < 2) return [];
+  const leer = columna === 'clave' ? texto => claveInterna_(limpiarTexto_(texto)) : limpiarTexto_;
   return hoja.getRange(2, indice + 1, ultima - 1, 1).getValues()
-    .flatMap((fila, i) => limpiarTexto_(fila[0]) === valor ? [i + 2] : []);
+    .flatMap((fila, i) => leer(fila[0]) === valor ? [i + 2] : []);
 }
 
 // Solo las columnas pedidas, en ese orden, para no cargar toda la pestaña en cada envío.
@@ -251,45 +364,49 @@ function letraColumna_(numero) {
 
 // Fórmulas de Resumen según dónde estén hoy id_pregunta, tema y acierto en Detalle.
 // Si alguien reordena las columnas de Detalle, el Resumen sigue agrupando por la columna correcta.
-function formulasResumen_(columnasDetalle) {
+function formulasResumen_(columnasDetalle, pestana = PESTANAS.Detalle) {
   const [id, tema, acierto] = ['id_pregunta', 'tema', 'acierto']
     .map(nombre => letraColumna_(columnasDetalle.indexOf(nombre) + 1));
   const ultima = letraColumna_(columnasDetalle.length);
   const formula = (consulta, encabezados) => {
     const titulos = encabezados.map(nombre => '"' + nombre + '"').join(',');
     // Sin respuestas, avg() aún no tiene una columna numérica. Muestra solo los encabezados.
-    return `=IF(COUNT(Detalle!${acierto}2:${acierto}),QUERY(Detalle!A:${ultima},"${consulta}",1),HSTACK(${titulos}))`;
+    return `=IF(COUNT('${pestana}'!${acierto}2:${acierto}),QUERY('${pestana}'!A:${ultima},"${consulta}",1),HSTACK(${titulos}))`;
   };
   return {
-    A1: formula(`select ${id}, ${tema}, count(${acierto}), avg(${acierto}) where ${id} <> '' group by ${id}, ${tema} order by avg(${acierto}) label count(${acierto}) 'Respuestas', avg(${acierto}) 'Acierto'`,
-      ['id_pregunta', 'tema', 'Respuestas', 'Acierto']),
-    F1: formula(`select ${tema}, count(${acierto}), avg(${acierto}) where ${tema} <> '' group by ${tema} order by avg(${acierto}) label count(${acierto}) 'Respuestas', avg(${acierto}) 'Acierto'`,
-      ['tema', 'Respuestas', 'Acierto']),
+    A1: formula(`select ${id}, ${tema}, count(${acierto}), avg(${acierto}) where ${id} <> '' group by ${id}, ${tema} order by avg(${acierto}) label count(${acierto}) 'Answers', avg(${acierto}) 'Correct'`,
+      ['question_id', 'topic', 'Answers', 'Correct']),
+    F1: formula(`select ${tema}, count(${acierto}), avg(${acierto}) where ${tema} <> '' group by ${tema} order by avg(${acierto}) label count(${acierto}) 'Answers', avg(${acierto}) 'Correct'`,
+      ['topic', 'Answers', 'Correct']),
   };
 }
 
 function escribirResumen_(hoja) {
   hoja.getRange('D2:D').setNumberFormat('0%');
   hoja.getRange('H2:H').setNumberFormat('0%');
-  actualizarResumen_(hoja, encabezados_(SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Detalle')));
+  actualizarResumen_(hoja, encabezados_(hoja_(SpreadsheetApp.getActiveSpreadsheet(), 'Detalle')));
 }
 
 // Reescribe las fórmulas solo si cambiaron. El llamador mantiene el bloqueo.
 function actualizarResumen_(hoja, columnasDetalle) {
   if (!hoja || !['id_pregunta', 'tema', 'acierto'].every(nombre => columnasDetalle.includes(nombre))) return;
-  for (const [celda, formula] of Object.entries(formulasResumen_(columnasDetalle))) {
+  const detalle = hoja_(SpreadsheetApp.getActiveSpreadsheet(), 'Detalle');
+  for (const [celda, formula] of Object.entries(formulasResumen_(columnasDetalle, detalle ? detalle.getName() : PESTANAS.Detalle))) {
     const rango = hoja.getRange(celda);
     if (rango.getFormula() !== formula) rango.setFormula(formula);
   }
 }
 
 // Cada fila lleva `__fila` (no enumerable): su número en el Sheet, aunque haya filas vacías antes.
+// Las filas usan los nombres internos de columna, y en Content el tipo interno del bloque.
 function readTable(nombrePestana) {
-  const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nombrePestana);
-  if (!hoja) throw new Error('No existe la pestaña ' + nombrePestana);
+  const hoja = hoja_(SpreadsheetApp.getActiveSpreadsheet(), nombrePestana);
+  if (!hoja) throw new Error('Missing tab ' + (PESTANAS[nombrePestana] || nombrePestana));
 
   const [encabezados, ...filas] = hoja.getDataRange().getValues();
-  const columnas = encabezados.map(nombre => String(nombre).trim());
+  const columnas = encabezados.map(nombre => columnaInterna_(String(nombre).trim()));
+  const tipo = nombrePestana === 'Contenido' ? columnas.indexOf('tipo') : -1;
+  if (tipo >= 0) filas.forEach(fila => { if (fila[tipo] !== '') fila[tipo] = tipoInterno_(fila[tipo]); });
   return filas
     .map((fila, i) => [fila, i + 2])
     .filter(([fila]) => fila.some((valor, i) => columnas[i] && valor !== ''))
@@ -445,10 +562,10 @@ function escribirErroresPendientes_() {
   const pendientes = JSON.parse(cache.get('errores_pendientes') || '[]');
   if (!pendientes.length) return;
   const libro = SpreadsheetApp.getActiveSpreadsheet();
-  let hoja = libro.getSheetByName('Errores');
+  let hoja = hoja_(libro, 'Errores');
   if (!hoja) {
-    hoja = libro.insertSheet('Errores');
-    hoja.getRange(1, 1, 1, 3).setValues([['fecha', 'donde', 'error']]);
+    hoja = libro.insertSheet(PESTANAS.Errores);
+    hoja.getRange(1, 1, 1, 3).setValues([['date', 'where', 'error']]);
   }
   const filas = pendientes.map(([fecha, donde, texto]) => [new Date(fecha), donde, sanitizeForSheet(texto)]);
   hoja.getRange(hoja.getLastRow() + 1, 1, filas.length, 3).setValues(filas);
@@ -457,7 +574,7 @@ function escribirErroresPendientes_() {
 
 function leerConfig_() {
   return Object.fromEntries(readTable('Config').map(fila => [
-    limpiarTexto_(fila.clave), fila.valor,
+    claveInterna_(limpiarTexto_(fila.clave)), fila.valor,
   ]));
 }
 
@@ -558,7 +675,7 @@ function maxIntentos_(valor) {
 function problemasExamen_(filas, config, hoy) {
   const problemas = [];
   if (notaMinima_(config.nota_minima) === null) {
-    problemas.push('Config: nota_minima must be a number from 1 to 100 (for example 80 or 80%).');
+    problemas.push('Config: passing_score must be a number from 1 to 100 (for example 80 or 80%).');
   }
   // Una fila activa y vigente sin id, pregunta, a o b no se publica: si se omitiera en silencio,
   // el examen tendría menos preguntas y la nota cambiaría. Se reporta antes de filtrar.
@@ -568,17 +685,17 @@ function problemasExamen_(filas, config, hoy) {
     if (!esSi_(fila.activa) || !filaVigente_(fila, hoy)) continue;
     const faltan = ['id', 'pregunta', 'a', 'b'].filter(campo => !limpiarTexto_(fila[campo]));
     if (faltan.length) {
-      problemas.push('Preguntas row ' + fila_(fila, i) + (limpiarTexto_(fila.id) ? ' (' + limpiarTexto_(fila.id) + ')' : '') +
-        ': it is active but ' + faltan.join(', ') + (faltan.length === 1 ? ' is' : ' are') + ' empty.');
+      problemas.push('Questions row ' + fila_(fila, i) + (limpiarTexto_(fila.id) ? ' (' + limpiarTexto_(fila.id) + ')' : '') +
+        ': it is active but ' + faltan.map(campo => COLUMNAS_EN[campo] || campo).join(', ') + (faltan.length === 1 ? ' is' : ' are') + ' empty.');
     }
   }
   const activas = preguntasActivas_(filas, hoy);
-  if (!activas.length) problemas.push('Preguntas: there are no active questions for today.');
+  if (!activas.length) problemas.push('Questions: there are no active questions for today.');
   for (const fila of activas) {
     const correcta = limpiarTexto_(fila.correcta).toUpperCase();
     if (!/^[A-D]$/.test(correcta) || !limpiarTexto_(fila[correcta.toLowerCase()])) {
-      problemas.push('Preguntas row ' + fila_(fila, filas.indexOf(fila)) + ' (' + limpiarTexto_(fila.id) +
-        '): "correcta" must be A, B, C or D, and that option needs text.');
+      problemas.push('Questions row ' + fila_(fila, filas.indexOf(fila)) + ' (' + limpiarTexto_(fila.id) +
+        '): "correct_option" must be A, B, C or D, and that option needs text.');
     }
   }
   return problemas;
@@ -770,11 +887,11 @@ function procesarEnvio_(envio) {
   }
 
   const libro = SpreadsheetApp.getActiveSpreadsheet();
-  const hojaResultados = libro.getSheetByName('Resultados');
-  const hojaDetalle = libro.getSheetByName('Detalle');
+  const hojaResultados = hoja_(libro, 'Resultados');
+  const hojaDetalle = hoja_(libro, 'Detalle');
   asegurarColumnas_(hojaResultados, COLUMNAS_INTENTO.Resultados);
   asegurarColumnas_(hojaDetalle, COLUMNAS_INTENTO.Detalle);
-  actualizarResumen_(libro.getSheetByName('Resumen'), encabezados_(hojaDetalle));
+  actualizarResumen_(hoja_(libro, 'Resumen'), encabezados_(hojaDetalle));
 
   // Un reintento del mismo examen devuelve su recibo sin escribir ni gastar el cupo de la persona.
   let huella = '';
@@ -869,7 +986,7 @@ function procesarEnvio_(envio) {
 
 function prepararEscritura_(hoja, filas) {
   const ancho = hoja.getLastColumn();
-  const columnas = hoja.getRange(1, 1, 1, ancho).getValues()[0].map(limpiarTexto_);
+  const columnas = encabezados_(hoja);
   if (!Object.keys(filas[0]).every(campo => columnas.includes(campo))) {
     throw new Error('Faltan encabezados de destino');
   }

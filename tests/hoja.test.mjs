@@ -24,7 +24,8 @@ function crearLibro(datos) {
   const registro = [];
   const hojas = new Map();
   const protecciones = [];
-  const crearHoja = (nombre, filas = []) => {
+  const crearHoja = (nombreInicial, filas = []) => {
+    let nombre = nombreInicial;
     const celdas = filas.map(fila => [...fila]);
     const formulas = {};
     const notas = {};
@@ -32,6 +33,7 @@ function crearLibro(datos) {
     const hoja = encadenable({
       celdas, formulas, notas, ocultas,
       getName: () => nombre,
+      setName: nuevo => { hojas.delete(nombre); nombre = nuevo; hojas.set(nuevo, hoja); return hoja; },
       getLastRow: () => celdas.filter(fila => fila.some(v => v !== '' && v != null)).length,
       getLastColumn: () => Math.max(0, ...celdas.map(fila => fila.length)),
       getMaxRows: () => 1000,
@@ -138,38 +140,47 @@ test('prepararHoja arma las pestañas en inglés, las notas, las listas y las pr
   // Revisión diaria y aviso de filas insertadas o borradas; el material en caché queda viejo.
   assert.deepEqual(disparadores, ['actualizarEstadoExamen', 'alCambiarHoja']);
   assert.ok(propiedades.get('generacion_material'));
-  assert.deepEqual(hojas.get('Errores').celdas[0], ['fecha', 'donde', 'error']);
+  assert.deepEqual(hojas.get('Errors').celdas[0], ['date', 'where', 'error']);
+  // Todo el Sheet queda en inglés: pestañas, encabezados, claves de Config y tipos de bloque.
+  for (const vieja of ['Contenido', 'Preguntas', 'Planes', 'Precios', 'PromosEquipos', 'Descuentos', 'Resultados', 'Detalle', 'Resumen']) {
+    assert.equal(hojas.has(vieja), false, vieja);
+  }
+  assert.deepEqual(hojas.get('Content').celdas[0], ['order', 'section', 'title', 'type', 'text', 'from', 'until', 'icon']);
+  assert.equal(hojas.get('Content').celdas[1][3], 'text');
+  assert.deepEqual(hojas.get('Questions').celdas[0].slice(0, 4), ['id', 'active', 'topic', 'question']);
+  assert.deepEqual(hojas.get('Config').celdas.slice(1, 6).map(fila => fila[0]), ['title', 'weekly_code', 'passing_score', 'show_answers', 'currency']);
   for (const nombre of ['Home', 'People', 'Rep review', 'Question report', 'Block guide']) assert.ok(hojas.has(nombre), nombre);
   assert.match(hojas.get('Rep review').formulas.A10, /What they missed.*By topic: all their attempts/);
   assert.match(hojas.get('Question report').formulas.A4, /^=ARRAYFORMULA\(LET\(.*VSTACK\(\{"By topic/);
   const inicio = hojas.get('Home');
-  assert.match(inicio.formulas.B3, /codigo_semana/);
-  assert.match(inicio.formulas.B9, /'Resultados'!H2:H/);
+  assert.match(inicio.formulas.B3, /weekly_code/);
+  assert.match(inicio.formulas.B9, /'Results'!H2:H/);
   assert.match(hojas.get('People').formulas.A5, /^=ARRAYFORMULA\(/);
   assert.equal(hojas.get('People').celdas[1][1], 'This week');
   // Config gana la fila "link" y la columna de ayuda; SI pasa a YES.
   const config = hojas.get('Config').celdas;
   assert.ok(config.some(fila => fila[0] === 'link'));
   assert.equal(config[0][2], 'about');
-  assert.equal(config.find(fila => fila[0] === 'mostrar_respuestas')[1], 'YES');
-  assert.equal(hojas.get('Preguntas').celdas[1][1], 'YES');
+  assert.equal(config.find(fila => fila[0] === 'show_answers')[1], 'YES');
+  assert.equal(hojas.get('Questions').celdas[1][1], 'YES');
   // Columnas técnicas ocultas y notas en los encabezados.
-  assert.deepEqual(hojas.get('Resultados').ocultas, [11, 12, 13, 15]);
-  const resultados = hojas.get('Resultados').celdas;
-  assert.equal(resultados[1][resultados[0].indexOf('persona')], 'jose perez');
-  assert.ok(hojas.get('Detalle').celdas[0].includes('respuesta_texto'));
+  assert.deepEqual(hojas.get('Results').ocultas, [11, 12, 13, 15]);
+  const resultados = hojas.get('Results').celdas;
+  assert.equal(resultados[1][resultados[0].indexOf('person')], 'jose perez');
+  assert.ok(hojas.get('Answers').celdas[0].includes('answer_text'));
   // Home muestra el diagnóstico real del servidor.
   assert.match(hojas.get('Home').celdas[4][1], /^Ready: 1 question .* 80% to pass$/);
-  assert.match(hojas.get('Rep review').formulas.H1, /'Resultados'!N2:N<>""/); // N = persona
-  assert.match(hojas.get('Preguntas').notas.correcta, /right answer/);
-  assert.equal(hojas.get('Block guide').celdas.filter(fila => fila?.[0] && fila[0] !== 'tipo').length >= 21, true);
+  assert.match(hojas.get('Rep review').formulas.H1, /'Results'!N2:N<>""/); // N = person
+  assert.match(hojas.get('Questions').notas.correct_option, /right answer/);
+  assert.equal(hojas.get('Block guide').celdas.filter(fila => fila?.[0] && fila[0] !== 'type').length >= 21, true);
+  assert.ok(hojas.get('Block guide').celdas.some(fila => fila?.[0] === 'yes_train'));
   assert.ok(protecciones.length >= 12);
   // Las opciones nuevas llegan con el valor que deja todo como antes: sin límite y opciones mezcladas.
-  assert.equal(config.find(fila => fila[0] === 'max_intentos')[1], '');
-  assert.equal(config.find(fila => fila[0] === 'mezclar_opciones')[1], 'YES');
+  assert.equal(config.find(fila => fila[0] === 'max_attempts')[1], '');
+  assert.equal(config.find(fila => fila[0] === 'shuffle_options')[1], 'YES');
   // Repetirla no duplica filas de Config ni disparadores.
   api.prepararHoja();
-  for (const clave of ['link', 'max_intentos', 'mezclar_opciones']) {
+  for (const clave of ['link', 'max_attempts', 'shuffle_options']) {
     assert.equal(hojas.get('Config').celdas.filter(fila => fila[0] === clave).length, 1, clave);
   }
   assert.equal(disparadores.length, 2);
@@ -191,9 +202,9 @@ test('las fórmulas siguen las columnas por su nombre aunque estén en otro orde
     Contenido: [],
   };
   const f = api.formulasPanel_(columnas);
-  assert.match(f.presentaron, /IF\('Resultados'!G2:G<>"",'Resultados'!G2:G,LOWER\(TRIM\('Resultados'!A2:A\)\)\),'Resultados'!B2:B=/);
-  assert.match(f.dificiles, /id,'Detalle'!B2:B,cod,'Detalle'!C2:C,ok,'Detalle'!A2:A/);
-  assert.throws(() => api.formulasPanel_({ ...columnas, Resultados: ['nombre'] }), /Resultados needs a column "/);
+  assert.match(f.presentaron, /IF\('Results'!G2:G<>"",'Results'!G2:G,LOWER\(TRIM\('Results'!A2:A\)\)\),'Results'!B2:B=/);
+  assert.match(f.dificiles, /id,'Answers'!B2:B,cod,'Answers'!C2:C,ok,'Answers'!A2:A/);
+  assert.throws(() => api.formulasPanel_({ ...columnas, Resultados: ['nombre'] }), /Results needs a column "/);
 });
 
 test('cada fórmula del panel cierra todos sus paréntesis y comillas', () => {

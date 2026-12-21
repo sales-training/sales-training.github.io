@@ -47,7 +47,24 @@ En el material y en el resultado, "Not you?" borra la sesión y el nombre record
 
 El Sheet de producción vive en la cuenta de Google de JLez. Mateo tiene acceso de editor y despliega el script. Para desarrollar se usa un Sheet de prueba en la cuenta de Mateo.
 
-La fila 1 de cada pestaña es el encabezado. El script busca las columnas **por nombre, no por posición**, así JLez puede moverlas sin romper nada. Los nombres de las columnas van en español sin tildes; los valores que verá el vendedor van en inglés.
+La fila 1 de cada pestaña es el encabezado. El script busca las columnas **por nombre, no por posición**, así JLez puede moverlas sin romper nada.
+
+#### Nombres en el Sheet (inglés) y en el código (español)
+
+Todo lo que ve o edita una persona en el Sheet va en inglés. El código y esta especificación usan los nombres internos en español; `Code.gs` traduce al leer y al escribir (`PESTANAS`, `COLUMNAS_EN`, `CLAVES_CONFIG_EN`, `TIPOS_EN`) y acepta los dos, así una hoja vieja sigue funcionando hasta que `prepararHoja` la pasa al inglés.
+
+| En el código | En el Sheet |
+|---|---|
+| Pestañas Contenido, Preguntas, Planes, Precios, PromosEquipos, Descuentos, Config, Resultados, Detalle, Resumen, Errores | Content, Questions, Plans, Prices, PhoneDeals, Discounts, Config, Results, Answers, Summary, Errors |
+| Config: clave, valor; titulo, codigo_semana, nota_minima, mostrar_respuestas, moneda, link, max_intentos, mezclar_opciones | key, value; title, weekly_code, passing_score, show_answers, currency, link, max_attempts, shuffle_options |
+| orden, seccion, titulo, tipo, texto, desde, hasta, icono | order, section, title, type, text, from, until, icon |
+| producto, incluye, notas, lineas, precio, categoria, equipo, descuento, mensual, condicion, nombre, aplica_a | product, includes, notes, lines, price, category, device, discount, monthly, condition, name, applies_to |
+| activa, tema, pregunta, correcta, explicacion | active, topic, question, correct_option, explanation |
+| fecha, codigo, intento, nota, correctas, aprobado, duracion_seg, falladas, id_intento, huella, recibo, persona | date, code, attempt, score, correct_count, passed, duration_sec, missed, attempt_id, fingerprint, receipt, person |
+| id_pregunta, respuesta, acierto, pregunta_texto, respuesta_texto, correcta_texto, donde | question_id, answer, is_correct, question_text, answer_text, correct_text, where |
+| Tipos: texto, pasos, acronimo, dialogo, guion, positivo, negativo, cifras, ciclo, nota, tabla, calculadora, tarjetas, clasificar, ordenar, escenario, revelar, buscador, embudo, impulso, semana | text, steps, acronym, dialogue, script, do, avoid, numbers, cycle, note, table, calculator, cards, categorize, sequence, scenario, reveal, finder, funnel, yes_train, week |
+
+`id`, `a`–`d`, `plan`, `trade_in`, `total`, `version` y `error` se llaman igual. El sitio recibe siempre los nombres internos.
 
 ### Vigencia (`desde` y `hasta`)
 

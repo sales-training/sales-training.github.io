@@ -202,14 +202,19 @@ function formulasPanel_(columnas) {
     aprobaron: `=ARRAYFORMULA(IFERROR(ROWS(UNIQUE(FILTER(${KR},${R('codigo')}=${CODIGO_ACTUAL},${aprobo}))),0))`,
     faltan: '=B8-B9',
     intentos: `=COUNTIF(${R('codigo')},${CODIGO_ACTUAL})`,
+    // Sin datos, cada fórmula devuelve una sola celda con el aviso. Un IFERROR sobre una tabla no
+    // sirve para eso: reemplaza celda por celda y repite el aviso o deja huecos. Por eso se cuenta
+    // primero (SUMPRODUCT da un solo número) y un IF elige entre el aviso y la tabla.
     dificiles: `=IFERROR(LET(id,${D('id_pregunta')},cod,${D('codigo')},ok,${D('acierto')},ptx,${D('pregunta_texto')},` +
+      `n,SUMPRODUCT((cod=${CODIGO_ACTUAL})*(id<>"")),` +
       `u,UNIQUE(FILTER(id,cod=${CODIGO_ACTUAL},id<>"")),` +
       `tasa,MAP(u,LAMBDA(i,AVERAGE(FILTER(ok,id=i,cod=${CODIGO_ACTUAL})))),` +
       `texto,MAP(u,LAMBDA(i,${textoGuardado('i', `cod=${CODIGO_ACTUAL}`)})),` +
       `tema,MAP(u,LAMBDA(i,IFERROR(INDEX(${P('tema')},MATCH(i,${P('id')},0)),""))),` +
-      `SORTN(HSTACK(texto,tema,tasa),3,0,3,TRUE)),"No exams yet this week.")`,
+      `IF(n=0,"No exams yet this week.",SORTN(HSTACK(texto,tema,tasa),3,0,3,TRUE))),"No exams yet this week.")`,
     personas: `=ARRAYFORMULA(IFERROR(LET(nom,${R('nombre')},cod,${R('codigo')},nota,${R('nota')},ok,${R('aprobado')}&"",f,${R('fecha')},` +
       `sel,${semana(R('codigo'), '$B$2')},` +
+      `n,SUMPRODUCT(sel*(nom<>"")),` +
       // Una fila por persona y semana; con "This week" todas comparten el mismo código.
       `clave,${KR}&"|"&cod,` +
       `k,UNIQUE(FILTER(clave,sel,nom<>"")),` +
@@ -219,27 +224,28 @@ function formulasPanel_(columnas) {
       `paso,MAP(k,LAMBDA(x,IF(OR(FILTER(ok,clave=x,sel)="TRUE"),"Yes","Not yet"))),` +
       `ultima,MAP(k,LAMBDA(x,MAX(FILTER(f,clave=x,sel)))),` +
       `semana,MAP(k,LAMBDA(x,INDEX(FILTER(cod,clave=x,sel),1))),` +
-      `SORT(HSTACK(nombre,veces,mejor,paso,ultima,semana),5,FALSE)),"No one has taken the exam yet."))`,
+      `IF(n=0,"No one has taken the exam yet.",SORT(HSTACK(nombre,veces,mejor,paso,ultima,semana),5,FALSE))),"No one has taken the exam yet."))`,
     // Una sola tabla por pestaña, de arriba abajo, para que las columnas no se crucen: primero el
     // acierto por tema y debajo cada pregunta (de menor a mayor acierto) con la respuesta
     // equivocada más elegida. Las filas de título y encabezado las colorea un formato condicional.
     reporte: `=ARRAYFORMULA(LET(id,${D('id_pregunta')},cod,${D('codigo')},ok,${D('acierto')},resp,${D('respuesta')},t,${D('tema')},` +
       `ptx,${D('pregunta_texto')},rtx,${D('respuesta_texto')},` +
       `sel,${semana(D('codigo'), '$B$2')},` +
+      `n,SUMPRODUCT(sel*(id<>"")),` +
       `elegida,IF(rtx<>"",rtx,resp),` +
       `vacio,{"No answers yet.","","","",""},` +
       `ut,UNIQUE(FILTER(t,sel,t<>"")),` +
-      `temas,IFERROR(SORT(HSTACK(ut,MAP(ut,LAMBDA(x,ROWS(FILTER(ok,t=x,sel)))),MAP(ut,LAMBDA(x,AVERAGE(FILTER(ok,t=x,sel)))),` +
-      `MAKEARRAY(ROWS(ut),2,LAMBDA(r,c,""))),3,TRUE),vacio),` +
+      `temas,IF(n=0,vacio,IFERROR(SORT(HSTACK(ut,MAP(ut,LAMBDA(x,ROWS(FILTER(ok,t=x,sel)))),MAP(ut,LAMBDA(x,AVERAGE(FILTER(ok,t=x,sel)))),` +
+      `MAKEARRAY(ROWS(ut),2,LAMBDA(r,c,""))),3,TRUE),vacio)),` +
       `u,UNIQUE(FILTER(id,sel,id<>"")),` +
-      `preguntas,IFERROR(SORT(HSTACK(MAP(u,LAMBDA(i,${textoGuardado('i', 'sel')})),` +
+      `preguntas,IF(n=0,vacio,IFERROR(SORT(HSTACK(MAP(u,LAMBDA(i,${textoGuardado('i', 'sel')})),` +
       `MAP(u,LAMBDA(i,ROWS(FILTER(ok,id=i,sel)))),MAP(u,LAMBDA(i,AVERAGE(FILTER(ok,id=i,sel)))),` +
       // Filas viejas guardan solo la letra: se pasa a texto antes de contar, para no partir la cuenta.
       `MAP(u,LAMBDA(i,IFERROR(LET(crudas,FILTER(elegida,id=i,sel,ok=0),` +
       `w,MAP(crudas,LAMBDA(x,IF(REGEXMATCH(x&"","^[A-D]$"),${opcion('i', 'x')},x))),` +
       `l,UNIQUE(w),c,MAP(l,LAMBDA(x,SUM(--(w=x)))),` +
       `INDEX(SORTN(HSTACK(l,c),1,0,2,FALSE),1,1)&" ("&MAX(c)&")"),"None"))),` +
-      `MAP(u,LAMBDA(i,IFERROR(INDEX(${P('tema')},MATCH(i,${P('id')},0))&"","")))),3,TRUE),vacio),` +
+      `MAP(u,LAMBDA(i,IFERROR(INDEX(${P('tema')},MATCH(i,${P('id')},0))&"","")))),3,TRUE),vacio)),` +
       `VSTACK({"${TITULOS.temas}","","","",""},{"Topic","Answers","Correct","",""},temas,{"","","","",""},` +
       `{"${TITULOS.preguntas}","","","",""},{"Question","Answers","Correct","Most picked wrong answer","Topic"},preguntas)))`,
     // Lista para elegir vendedor: los que presentaron en la semana elegida en Rep review (B3).
@@ -256,17 +262,19 @@ function formulasPanel_(columnas) {
       `c,INDEX(ult,1,2),n,INDEX(ult,1,3),` +
       `m,${esVendedor(KD)}*(${D('codigo')}=c)*(${D('intento')}=n)*(${D('acierto')}=0)>0,` +
       `ids,FILTER(${D('id_pregunta')},m),resp,FILTER(${D('respuesta')},m),cor,FILTER(${D('correcta')},m),` +
+      `nf,IFERROR(SUMPRODUCT(m*1),0),` +
       `ptx,FILTER(${D('pregunta_texto')},m),rtx,FILTER(${D('respuesta_texto')},m),` +
       `ctx,FILTER(${D('correcta_texto')},m),stx,FILTER(${D('seccion')},m),` +
       // Sin fallas, FILTER da error: ese error debe llegar al IFERROR y mostrar el mensaje.
-      `fallos,IFERROR(HSTACK(MAP(ids,ptx,LAMBDA(i,x,IF(ISERROR(i),NA(),IF(x<>"",x,${pregunta('i')})))),` +
+      `fallos,IF(nf=0,{"Nothing missed on the latest attempt.","","",""},IFERROR(HSTACK(MAP(ids,ptx,LAMBDA(i,x,IF(ISERROR(i),NA(),IF(x<>"",x,${pregunta('i')})))),` +
       `MAP(ids,resp,rtx,LAMBDA(i,l,x,IF(x<>"",x,${opcion('i', 'l')}))),` +
       `MAP(ids,cor,ctx,LAMBDA(i,l,x,IF(x<>"",x,${opcion('i', 'l')}))),` +
-      `MAP(ids,stx,LAMBDA(i,x,IF(x<>"",x,${seccion('i')})))),{"Nothing missed on the latest attempt.","","",""}),` +
+      `MAP(ids,stx,LAMBDA(i,x,IF(x<>"",x,${seccion('i')})))),{"Nothing missed on the latest attempt.","","",""})),` +
       `t,${D('tema')},ok,${D('acierto')},mt,${esVendedor(KD)}*(${semana(D('codigo'), '$B$3')})>0,` +
+      `nt,IFERROR(SUMPRODUCT(mt*(t<>"")),0),` +
       `ut,UNIQUE(FILTER(t,mt,t<>"")),` +
-      `temas,IFERROR(SORT(HSTACK(ut,MAP(ut,LAMBDA(x,AVERAGE(FILTER(ok,t=x,mt)))),MAP(ut,LAMBDA(x,ROWS(FILTER(ok,t=x,mt)))),` +
-      `MAKEARRAY(ROWS(ut),1,LAMBDA(r,k,""))),2,TRUE),{"No answers yet.","","",""}),` +
+      `temas,IF(nt=0,{"No answers yet.","","",""},IFERROR(SORT(HSTACK(ut,MAP(ut,LAMBDA(x,AVERAGE(FILTER(ok,t=x,mt)))),MAP(ut,LAMBDA(x,ROWS(FILTER(ok,t=x,mt)))),` +
+      `MAKEARRAY(ROWS(ut),1,LAMBDA(r,k,""))),2,TRUE),{"No answers yet.","","",""})),` +
       `VSTACK({"${TITULOS.fallos}","","",""},{"Question","Their answer","Right answer","Section to review"},fallos,vacio,` +
       `{"${TITULOS.temasVendedor}","","",""},{"Topic","Correct","Answers",""},temas))))`,
   };

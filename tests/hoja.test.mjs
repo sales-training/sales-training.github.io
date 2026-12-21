@@ -226,3 +226,21 @@ test('cada fórmula del panel cierra todos sus paréntesis y comillas', () => {
     for (const [, nombreLet] of formula.matchAll(/[(,]([a-z]+\d+),/g)) assert.fail(nombre + ': nombre de LET ' + nombreLet);
   }
 });
+
+test('sin datos, cada tabla del panel muestra un solo aviso en vez de repetirlo o dejar huecos', () => {
+  const { api } = crearLibro(datos());
+  const columnas = {
+    Resultados: 'fecha codigo nombre intento nota correctas total aprobado duracion_seg falladas id_intento huella recibo persona version'.split(' '),
+    Detalle: 'fecha codigo nombre intento id_pregunta tema respuesta correcta acierto id_intento persona pregunta_texto respuesta_texto correcta_texto seccion version'.split(' '),
+    Preguntas: 'id activa tema pregunta a b c d correcta explicacion desde hasta seccion'.split(' '),
+    Contenido: [],
+  };
+  const f = api.formulasPanel_(columnas);
+  // Un IFERROR sobre una tabla reemplaza celda por celda: el aviso va en un IF con un conteo.
+  assert.match(f.dificiles, /IF\(n=0,"No exams yet this week\."/);
+  assert.match(f.personas, /IF\(n=0,"No one has taken the exam yet\."/);
+  assert.match(f.reporte, /temas,IF\(n=0,vacio,/);
+  assert.match(f.reporte, /preguntas,IF\(n=0,vacio,/);
+  assert.match(f.vendedorDetalle, /fallos,IF\(nf=0,\{"Nothing missed/);
+  assert.match(f.vendedorDetalle, /temas,IF\(nt=0,\{"No answers yet\."/);
+});

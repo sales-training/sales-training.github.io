@@ -25,7 +25,7 @@ El lenguaje visual se basa en estos elementos.
 
 La tipografía del producto usa Inter Tight e Inter, ambas con licencia OFL.
 
-El espacio `.marca-logo` solo se llena con un archivo que entregue el cliente con su permiso por escrito. Mientras tanto, se muestra el texto «New Employee Training Packet».
+El logo de una empresa solo se usa con un archivo que entregue el cliente. En AT&T, `img/logo-att.svg` va junto al nombre «New Employee Training Packet» en la cabecera y arriba del formulario de entrada.
 
 ## 2. Tokens
 
@@ -284,7 +284,7 @@ Un PR visual se aprueba solo si:
 | `--tinta-2` | #6F7171 | #5F6161 | 5,4:1 sobre `--niebla`; en AT&T la letra pequeña gris va sobre fondos claros |
 
 - La versión AT&T existe a pedido del cliente (14 de diciembre de 2026). La portada lleva el aviso «Internal training for authorized sales representatives. Not an official AT&T website.» en 13 px, `--tinta-2`.
-- Logo: `img/logo-att.svg`, solo cuando el cliente lo entregue y confirme por escrito que se puede publicar. Mide 40 px de alto en la portada y 32 px en la cabecera, con un filete de 1 px que lo separa del nombre. Si el archivo falta, la imagen se oculta. Por debajo de 600 px la cabecera muestra solo el logo y el nombre queda para el lector de pantalla.
+- Logo: `img/logo-att.svg`, el archivo que entregó el cliente; se reemplaza por el oficial si llega el kit de marca. Mide 40 px de alto en la portada y 32 px en la cabecera, con un filete de 1 px que lo separa del nombre. Si el archivo falta, la imagen se oculta. Por debajo de 600 px la cabecera muestra solo el logo y el nombre queda para el lector de pantalla.
 
 ### Ícono de sección
 

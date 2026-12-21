@@ -1,4 +1,4 @@
-// Una URL de Apps Script por marca. att/index.html marca la página con data-marca="att".
+// Una URL de Apps Script por marca. index.html (raíz, AT&T) marca la página con data-marca="att"; verizon/index.html no lleva marca.
 // Deja una URL vacía para usar el modo demo con esa marca.
 const URLS = {
   verizon: "https://script.google.com/macros/s/AKfycbw0Czr-eqPpfMw1folaCIZrGcUwnBfXZ8b1TTeuoA2BEaC74SUyZxAGuH_jyZsZ6-YkKg/exec",

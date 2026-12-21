@@ -87,6 +87,8 @@ function crearLibro(datos) {
     getSpreadsheetTimeZone: () => 'America/New_York',
     getSpreadsheetLocale: () => 'en_US',
   }, registro);
+  const disparadores = [];
+  const propiedades = new Map();
   const entorno = {
     SpreadsheetApp: encadenable({
       getActiveSpreadsheet: () => libro,
@@ -97,7 +99,13 @@ function crearLibro(datos) {
     }, registro),
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     Session: { getScriptTimeZone: () => 'America/New_York', getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
-    ScriptApp: encadenable({ getProjectTriggers: () => [], newTrigger: () => encadenable({}, registro) }, registro),
+    ScriptApp: encadenable({
+      getProjectTriggers: () => disparadores.map(funcion => ({ getHandlerFunction: () => funcion })),
+      newTrigger: funcion => { disparadores.push(funcion); return encadenable({}, registro); },
+    }, registro),
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: clave => propiedades.get(clave) ?? null, setProperty: (clave, valor) => propiedades.set(clave, valor),
+    }) },
     Utilities: {
       formatDate: (fecha, zona, formato) => formato === 'yyyy-MM-dd' ? '2032-02-29' : 'Feb 29, 1:00 AM', getUuid: () => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
       DigestAlgorithm: { SHA_256: 'sha' }, Charset: { UTF_8: 'utf8' },
@@ -105,7 +113,7 @@ function crearLibro(datos) {
     },
   };
   const api = runInNewContext(fuente + '\n({ prepararHoja, generarCodigo_, formulasPanel_ });', entorno);
-  return { api, hojas, protecciones };
+  return { api, hojas, protecciones, disparadores, propiedades };
 }
 
 const datos = () => ({
@@ -125,8 +133,12 @@ const datos = () => ({
 });
 
 test('prepararHoja arma las pestañas en inglés, las notas, las listas y las protecciones', () => {
-  const { api, hojas, protecciones } = crearLibro(datos());
+  const { api, hojas, protecciones, disparadores, propiedades } = crearLibro(datos());
   api.prepararHoja();
+  // Revisión diaria y aviso de filas insertadas o borradas; el material en caché queda viejo.
+  assert.deepEqual(disparadores, ['actualizarEstadoExamen', 'alCambiarHoja']);
+  assert.ok(propiedades.get('generacion_material'));
+  assert.deepEqual(hojas.get('Errores').celdas[0], ['fecha', 'donde', 'error']);
   for (const nombre of ['Home', 'People', 'Rep review', 'Question report', 'Block guide']) assert.ok(hojas.has(nombre), nombre);
   assert.match(hojas.get('Rep review').formulas.A10, /What they missed.*By topic: all their attempts/);
   assert.match(hojas.get('Question report').formulas.A4, /^=ARRAYFORMULA\(LET\(.*VSTACK\(\{"By topic/);
@@ -152,9 +164,15 @@ test('prepararHoja arma las pestañas en inglés, las notas, las listas y las pr
   assert.match(hojas.get('Preguntas').notas.correcta, /right answer/);
   assert.equal(hojas.get('Block guide').celdas.filter(fila => fila?.[0] && fila[0] !== 'tipo').length >= 21, true);
   assert.ok(protecciones.length >= 12);
-  // Repetirla no duplica la fila "link".
+  // Las opciones nuevas llegan con el valor que deja todo como antes: sin límite y opciones mezcladas.
+  assert.equal(config.find(fila => fila[0] === 'max_intentos')[1], '');
+  assert.equal(config.find(fila => fila[0] === 'mezclar_opciones')[1], 'YES');
+  // Repetirla no duplica filas de Config ni disparadores.
   api.prepararHoja();
-  assert.equal(hojas.get('Config').celdas.filter(fila => fila[0] === 'link').length, 1);
+  for (const clave of ['link', 'max_intentos', 'mezclar_opciones']) {
+    assert.equal(hojas.get('Config').celdas.filter(fila => fila[0] === clave).length, 1, clave);
+  }
+  assert.equal(disparadores.length, 2);
 });
 
 test('el código semanal tiene 8 caracteres sin letras que se confunden', () => {

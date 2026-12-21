@@ -6,6 +6,15 @@ const SEGUNDOS_POR_PERSONA = 600;
 const MAX_POST_MINUTO = 60;
 const MAX_GET_MINUTO = 120;
 const MAX_CODIGOS_INVALIDOS_MINUTO = 20;
+// El material publicado se guarda en la caché del script: abrir la página no relee todo el Sheet.
+// Editar el Sheet lo invalida al instante (onEdit y onChange en Hoja.gs); un cambio que no pase
+// por esos disparadores aparece a más tardar en SEGUNDOS_CACHE_MATERIAL.
+const SEGUNDOS_CACHE_MATERIAL = 300;
+// CacheService acepta hasta 100 KB por valor: el JSON se parte en trozos con margen para UTF-8.
+const CARACTERES_POR_TROZO = 25000;
+// Errores del servidor que se anotan en la pestaña Errores, como máximo por minuto.
+const MAX_ERRORES_MINUTO = 20;
+const MAX_ERRORES_PENDIENTES = 50;
 // Identificador que crea el navegador por examen; se repite en cada "Try again".
 const PATRON_ID_INTENTO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Columnas añadidas después de la v1. Se agregan al final para no mover las existentes.
@@ -39,7 +48,10 @@ function tablasIniciales_() {
       ['nota_minima', 80],
       ['mostrar_respuestas', 'SI'],
       ['moneda', 'USD'],
+      ['max_intentos', ''],
+      ['mezclar_opciones', 'YES'],
     ],
+    Errores: [['fecha', 'donde', 'error']],
     Contenido: [
       ['orden', 'seccion', 'titulo', 'tipo', 'texto', 'desde', 'hasta'],
       [1, 'Understand the customer', 'First contact', 'texto', 'Ask which service the customer uses today.', '', ''],
@@ -336,14 +348,111 @@ function doGet(e) {
 
     const zonaLibro = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
     const hoy = Utilities.formatDate(new Date(), zonaLibro, 'yyyy-MM-dd');
+    // La fecha va en la clave: a medianoche cambian las vigencias y el material se arma de nuevo.
+    const clave = claveMaterial_(hoy);
+    const guardado = leerCacheMaterial_(clave);
+    if (guardado) return responderTexto_(guardado);
     const pestanas = ['Contenido', 'Planes', 'Precios', 'PromosEquipos', 'Descuentos', 'Preguntas'];
     const tablas = Object.fromEntries(pestanas.map(nombre => [nombre, leerConFechas_(nombre, zonaLibro)]));
     const publico = construirContenidoPublico_(tablas, config, hoy);
     if (publico.examen_disponible) publico.version = versionExamen_(tablas.Preguntas, config, hoy);
-    return responderJson_(publico);
-  } catch {
+    const texto = JSON.stringify(publico);
+    guardarCacheMaterial_(clave, texto);
+    return responderTexto_(texto);
+  } catch (error) {
+    registrarError_('get', error);
     return responderJson_({ ok: false, error: 'error_interno' });
   }
+}
+
+// ---------- Caché del material ----------
+
+// Cada edición cambia la generación, así que las claves viejas dejan de leerse (vencen solas).
+function claveMaterial_(hoy) {
+  const generacion = PropertiesService.getScriptProperties().getProperty('generacion_material') || '0';
+  return 'material:' + generacion + ':' + hoy;
+}
+
+function invalidarMaterial_() {
+  PropertiesService.getScriptProperties().setProperty('generacion_material', String(Date.now()));
+}
+
+// La caché es una ayuda: si falla o falta un trozo, se lee el Sheet como siempre.
+function leerCacheMaterial_(clave) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const trozos = Number(cache.get(clave));
+    if (!Number.isInteger(trozos) || trozos < 1) return null;
+    let texto = '';
+    for (let i = 0; i < trozos; i++) {
+      const trozo = cache.get(clave + ':' + i);
+      if (trozo === null || trozo === undefined) return null;
+      texto += trozo;
+    }
+    return texto;
+  } catch {
+    return null;
+  }
+}
+
+function guardarCacheMaterial_(clave, texto) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const trozos = Math.ceil(texto.length / CARACTERES_POR_TROZO);
+    for (let i = 0; i < trozos; i++) {
+      cache.put(clave + ':' + i, texto.slice(i * CARACTERES_POR_TROZO, (i + 1) * CARACTERES_POR_TROZO),
+        SEGUNDOS_CACHE_MATERIAL);
+    }
+    // El índice va al final: nunca se lee un material a medio guardar.
+    cache.put(clave, String(trozos), SEGUNDOS_CACHE_MATERIAL);
+  } catch { /* Sin caché, la siguiente visita lee el Sheet. */ }
+}
+
+// ---------- Registro de errores ----------
+
+// Solo se anota dónde pasó y el tipo de error, nunca el envío: ni nombres, ni códigos, ni respuestas.
+function descripcionError_(error) {
+  const tipo = limpiarTexto_(error && error.name) || 'Error';
+  const mensaje = limpiarTexto_(error && error.message).replace(/\s+/g, ' ').slice(0, 200);
+  return mensaje ? tipo + ': ' + mensaje : tipo;
+}
+
+// Los errores esperan en la caché y se escriben cuando hay bloqueo: si el error fue justamente
+// no conseguir el bloqueo, queda anotado en la siguiente ejecución que sí lo consiga.
+function registrarError_(donde, error) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const clave = 'errores:' + Math.floor(Date.now() / 60000);
+    const cantidad = Number(cache.get(clave));
+    if (cantidad >= MAX_ERRORES_MINUTO) return;
+    cache.put(clave, String(cantidad + 1), 60);
+    const pendientes = JSON.parse(cache.get('errores_pendientes') || '[]');
+    pendientes.push([new Date().toISOString(), donde, descripcionError_(error)]);
+    cache.put('errores_pendientes', JSON.stringify(pendientes.slice(-MAX_ERRORES_PENDIENTES)), 21600);
+    const bloqueo = LockService.getScriptLock();
+    if (!bloqueo.tryLock(3000)) return;
+    try {
+      escribirErroresPendientes_();
+    } finally {
+      bloqueo.releaseLock();
+    }
+  } catch { /* Registrar un error nunca debe causar otro. */ }
+}
+
+// El llamador tiene el bloqueo del script.
+function escribirErroresPendientes_() {
+  const cache = CacheService.getScriptCache();
+  const pendientes = JSON.parse(cache.get('errores_pendientes') || '[]');
+  if (!pendientes.length) return;
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  let hoja = libro.getSheetByName('Errores');
+  if (!hoja) {
+    hoja = libro.insertSheet('Errores');
+    hoja.getRange(1, 1, 1, 3).setValues([['fecha', 'donde', 'error']]);
+  }
+  const filas = pendientes.map(([fecha, donde, texto]) => [new Date(fecha), donde, sanitizeForSheet(texto)]);
+  hoja.getRange(hoja.getLastRow() + 1, 1, filas.length, 3).setValues(filas);
+  cache.put('errores_pendientes', '[]', 21600);
 }
 
 function leerConfig_() {
@@ -365,8 +474,11 @@ function leerConFechas_(nombre, zonaLibro) {
 }
 
 function responderJson_(datos) {
-  return ContentService.createTextOutput(JSON.stringify(datos))
-    .setMimeType(ContentService.MimeType.JSON);
+  return responderTexto_(JSON.stringify(datos));
+}
+
+function responderTexto_(texto) {
+  return ContentService.createTextOutput(texto).setMimeType(ContentService.MimeType.JSON);
 }
 
 function limpiarTexto_(valor) {
@@ -435,6 +547,14 @@ function notaMinima_(valor) {
 
 // Problemas que impiden calificar el examen. El GET y el POST usan esta misma revisión para que
 // nadie empiece un examen que luego no se puede guardar. Los mensajes son solo para el editor.
+// Intentos por persona y código semanal. Vacío o inválido: sin límite (como antes de esta opción).
+function maxIntentos_(valor) {
+  const texto = limpiarTexto_(valor);
+  if (!/^\d{1,2}$/.test(texto)) return null;
+  const numero = Number(texto);
+  return numero >= 1 ? numero : null;
+}
+
 function problemasExamen_(filas, config, hoy) {
   const problemas = [];
   if (notaMinima_(config.nota_minima) === null) {
@@ -527,6 +647,9 @@ function construirContenidoPublico_(tablas, config, hoy) {
       ['categoria', 'equipo', 'plan', 'trade_in', 'condicion', 'notas'], ['descuento', 'mensual']),
     descuentos: publicarFilas_(tablas.Descuentos, hoy, ['nombre', 'aplica_a', 'lineas', 'descuento', 'notas']),
     preguntas: examenListo ? publicarPreguntas_(tablas.Preguntas, hoy) : [],
+    // Opcionales: solo aparecen cuando cambian lo de siempre (opciones mezcladas, sin límite).
+    ...(limpiarTexto_(config.mezclar_opciones).toUpperCase() === 'NO' ? { mezclar_opciones: false } : {}),
+    ...(maxIntentos_(config.max_intentos) ? { max_intentos: maxIntentos_(config.max_intentos) } : {}),
   };
 }
 
@@ -621,11 +744,16 @@ function doPost(e) {
       } catch {
         return responderJson_({ ok: false, error: 'respuestas_invalidas' });
       }
-      return responderJson_(procesarEnvio_(envio));
+      const respuesta = procesarEnvio_(envio);
+      try {
+        escribirErroresPendientes_();
+      } catch { /* El resultado del vendedor no depende del registro. */ }
+      return responderJson_(respuesta);
     } finally {
       bloqueo.releaseLock();
     }
-  } catch {
+  } catch (error) {
+    registrarError_('post', error);
     return responderJson_({ ok: false, error: 'error_interno' });
   }
 }
@@ -675,6 +803,8 @@ function procesarEnvio_(envio) {
   // versión (página de antes de este cambio) se sigue aceptando mientras haya páginas viejas abiertas.
   const version = versionExamen_(preguntas, config, hoy);
   if (typeof envio.version === 'string' && envio.version !== version) {
+    // La página tenía un material viejo: el siguiente GET lo arma de nuevo desde el Sheet.
+    invalidarMaterial_();
     return { ok: false, error: 'examen_cambiado' };
   }
   if (!admitirPersona_(codigo.toUpperCase(), nombre)) {
@@ -688,13 +818,18 @@ function procesarEnvio_(envio) {
     return { ok: false, error: 'respuestas_invalidas' };
   }
   const { detalle, ...resultado } = gradeExam(preguntas, respuestas, { ...config, hoy });
-  if (!resultado.ok) return resultado;
+  if (!resultado.ok) {
+    if (resultado.error === 'examen_no_disponible') invalidarMaterial_();
+    return resultado;
+  }
 
   const nombreGuardado = /^[\t\r]/.test(envio.nombre) ? envio.nombre : nombre;
   const nombres = [nombre, sanitizeForSheet(nombreGuardado)].map(normalizeName);
   const intento = 1 + leerColumnas_(hojaResultados, ['codigo', 'nombre']).filter(([codigoFila, nombreFila]) =>
     codigoValido_(codigoFila, codigo) && nombres.includes(normalizeName(nombreFila))).length;
-  const recibo = { ...resultado, intento };
+  const maximo = maxIntentos_(config.max_intentos);
+  if (maximo && intento > maximo) return { ok: false, error: 'sin_intentos', max_intentos: maximo };
+  const recibo = { ...resultado, intento, ...(maximo ? { max_intentos: maximo } : {}) };
   const comunes = {
     fecha, codigo, nombre: nombreGuardado, intento, id_intento: idIntento || '',
     persona: normalizeName(nombreGuardado), version,

@@ -274,7 +274,7 @@ Un PR visual se aprueba solo si:
 
 ## Marcas
 
-`att/index.html` pone `data-marca="att"` en `<html>` y cambia solo los colores de marca. Todo lo demás sigue este documento.
+`index.html` (la raíz, AT&T) pone `data-marca="att"` en `<html>` y cambia solo los colores de marca. Todo lo demás sigue este documento.
 
 | Token | Base | AT&T | Contraste |
 |---|---|---|---|
@@ -284,7 +284,7 @@ Un PR visual se aprueba solo si:
 | `--tinta-2` | #6F7171 | #5F6161 | 5,4:1 sobre `--niebla`; en AT&T la letra pequeña gris va sobre fondos claros |
 
 - La versión AT&T existe a pedido del cliente (14 de diciembre de 2026). La portada lleva el aviso «Internal training for authorized sales representatives. Not an official AT&T website.» en 13 px, `--tinta-2`.
-- Logo: `att/logo.png`, solo cuando el cliente lo entregue y confirme por escrito que se puede publicar. Mide 40 px de alto en la portada y 32 px en la cabecera, con un filete de 1 px que lo separa del nombre. Si el archivo falta, la imagen se oculta. Por debajo de 600 px la cabecera muestra solo el logo y el nombre queda para el lector de pantalla.
+- Logo: `img/logo-att.svg`, solo cuando el cliente lo entregue y confirme por escrito que se puede publicar. Mide 40 px de alto en la portada y 32 px en la cabecera, con un filete de 1 px que lo separa del nombre. Si el archivo falta, la imagen se oculta. Por debajo de 600 px la cabecera muestra solo el logo y el nombre queda para el lector de pantalla.
 
 ### Ícono de sección
 
@@ -361,6 +361,10 @@ En AT&T la sección se centra en el espacio disponible. Desde 2200 px todo crece
 
 Verizon conserva el examen clásico.
 
+
+#### Repetir el examen (AT&T)
+
+Sin aprobar y con intentos disponibles, el resumen del resultado suma «Retake exam» como botón secundario con el icono `repeat`, encima de «Back to the material», que sigue siendo el principal. Si el Sheet limita los intentos, debajo va una línea de 14 px en `--tinta-2`: «1 attempt left this week.» o, al agotarlos, «You've used all your attempts for this week. Talk to your team lead.», sin botón para repetir. Las opciones del examen se barajan, pero la letra del círculo siempre va en orden (A, B, C) porque nombra la posición.
 ### Navegación de AT&T
 
 - **Avance:** cuenta las secciones vigentes que se abrieron, no la posición: «2 of 11 sections visited». En escritorio va arriba del índice con «Your training» y el porcentaje; en celular, dentro de la cabecera. La posición («Section 02») sigue junto al título, también en celular.

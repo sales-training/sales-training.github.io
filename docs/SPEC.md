@@ -29,10 +29,10 @@ El material del cliente es confidencial. Vive solo en el Sheet de JLez. Nunca se
 
 1. **Entrada.** Nombre y código de la semana. Botón "Enter", que llama al GET. Si el código es inválido, se muestra el error y no se avanza.
 2. **Información.** Una sección por pantalla, en el orden de abajo. Botones "Next section" y "Previous section". En la última sección el botón principal dice "Start exam".
-3. **Examen.** Una pregunta por pantalla, en orden aleatorio. Las opciones no se barajan. Barra de progreso y texto "Question 4 of 15". "Next question" se habilita al elegir una opción. Se puede volver a la anterior y cambiar la respuesta. En la última pregunta el botón dice "Submit exam".
-4. **Resultado.** Nota, si aprobó, cuántas correctas y la lista de preguntas falladas. Si `mostrar_respuestas = SI`, cada fallada muestra la respuesta correcta y la explicación. Si la pregunta tiene una `seccion` que existe en el material, la fallada lleva un botón que abre esa sección. En móvil, un botón debajo de la nota baja directo a las falladas. Botón "Back to the material" (abre la primera sección).
+3. **Examen.** Una pregunta por pantalla, en orden aleatorio. Las opciones también se barajan para cada vendedor (salvo `mezclar_opciones = NO`): la letra que se ve es la posición en pantalla y la que se envía es la del Sheet, así que el servidor califica igual. Por eso las opciones no deben depender del orden (nada de "All of the above" o "Both A and B"). Barra de progreso y texto "Question 4 of 15". "Next question" se habilita al elegir una opción. Se puede volver a la anterior y cambiar la respuesta. En la última pregunta el botón dice "Submit exam".
+4. **Resultado.** Nota, si aprobó, cuántas correctas y la lista de preguntas falladas. Si `mostrar_respuestas = SI`, cada fallada muestra la respuesta correcta y la explicación. Si la pregunta tiene una `seccion` que existe en el material, la fallada lleva un botón que abre esa sección. En móvil, un botón debajo de la nota baja directo a las falladas. Botón "Back to the material" (abre la primera sección). En AT&T, si no aprobó y le quedan intentos, también "Retake exam", que empieza un examen nuevo (otro `id_intento` y otro orden). Si `max_intentos` está puesto, debajo dice cuántos intentos le quedan esa semana o que ya no le quedan.
 
-El estado vive en variables de JS: si recarga la página, empieza de nuevo. El nombre se recuerda en `localStorage` solo como comodidad, envuelto en try/catch. Si falla, no pasa nada.
+El examen en curso se guarda en `sessionStorage` (solo esa pestaña, hasta 6 horas): nombre, código, versión del banco, `id_intento`, orden de preguntas y opciones, respuestas y pregunta actual. Si la página se recarga, entra sola con esos datos y retoma la misma pregunta con el aviso "We kept your answers. Pick up where you left off.". Reenviar tras una recarga usa el mismo `id_intento`, así que nunca cuenta doble. Solo se retoma si coinciden persona, código y versión; si el banco cambió, se borra y se abre la última sección. Se borra al recibir el resultado, al pulsar "Not you?" o ante un error que no se arregla reenviando. Si el navegador no deja guardar, el examen vive solo en memoria y la antesala de AT&T avisa que recargar lo reinicia. El resto del estado vive en variables de JS. El nombre se recuerda en `localStorage` solo como comodidad, envuelto en try/catch. Si falla, no pasa nada.
 
 En el material y en el resultado, "Not you?" borra la sesión y el nombre recordado, oculta la cabecera y vuelve a la portada con el foco en el campo del nombre vacío. El código se rellena si llegó en el parámetro `?codigo=` de la URL. El botón se oculta durante el examen.
 
@@ -70,6 +70,8 @@ Dos columnas: `clave` y `valor`.
 | nota_minima | 80 | Porcentaje para aprobar, de 1 a 100. Vale `80`, `80%`, `0.8` o `0,8` (lo que guarda Sheets con formato de porcentaje). `1%` es 1, no 100. Cualquier otro valor deja el examen no disponible |
 | mostrar_respuestas | SI | Si el vendedor ve las correctas al final |
 | moneda | USD | Código ISO para formatear precios |
+| max_intentos | 3 | Opcional. Cuántas veces puede presentar cada persona con el código de la semana. Vacío: sin límite. Solo cuenta un número entero de 1 a 99 |
+| mezclar_opciones | YES | Opcional. NO deja las opciones en el orden de Preguntas. Vacío o YES: se barajan |
 
 ### Contenido
 
@@ -262,6 +264,8 @@ Respuesta OK:
   "ok": true,
   "titulo": "New Employee Training Packet",
   "nota_minima": 80,
+  "max_intentos": 3,
+  "mezclar_opciones": false,
   "version": "Vb3kQ1x9yR2mT0aZcWd4fA",
   "moneda": "USD",
   "contenido": [{ "seccion": "How to sell", "titulo": "First contact", "tipo": "texto", "texto": "...", "icono": "" }],
@@ -333,7 +337,19 @@ Respuesta OK:
 
 `tu_respuesta` y `correcta` van como texto de la opción, no como letra. `correcta` y `explicacion` son `null` si `mostrar_respuestas = NO`. `seccion` se envía siempre (vacía si la pregunta no la indica): nombra dónde repasar, no revela la respuesta.
 
-Errores: `codigo_invalido`, `nombre_invalido`, `respuestas_invalidas`, `examen_cambiado`, `examen_no_disponible`, `demasiados_intentos`, `conflicto_intento`, `error_interno`.
+Errores: `codigo_invalido`, `nombre_invalido`, `respuestas_invalidas`, `examen_cambiado`, `examen_no_disponible`, `demasiados_intentos`, `sin_intentos`, `conflicto_intento`, `error_interno`.
+
+#### Límite de intentos
+
+Si `max_intentos` está puesto, el recibo incluye `max_intentos` y el GET lo publica. Cuando la persona ya tiene ese número de intentos con el código de la semana, el POST responde `{ "ok": false, "error": "sin_intentos", "max_intentos": 3 }` sin escribir. La recuperación por `id_intento` va antes: un examen ya guardado siempre devuelve su recibo.
+
+#### Caché del material
+
+El GET guarda el JSON publicado en la caché del script (`CacheService`, 5 minutos, en trozos de 25 000 caracteres porque cada valor admite 100 KB). La clave lleva la fecha del Sheet y una generación guardada en las propiedades del script. Editar Contenido, Planes, Precios, PromosEquipos, Descuentos, Preguntas o Config cambia la generación (`onEdit`), igual que insertar o borrar filas (disparador `onChange` que instala `prepararHoja`), así que el siguiente GET lee el Sheet. Un cambio que no pase por esos disparadores (otro programa, la API) aparece a más tardar en 5 minutos. Un POST que responde `examen_cambiado` o `examen_no_disponible` también la invalida. El código semanal y los límites por minuto se revisan siempre antes de la caché.
+
+#### Registro de errores
+
+Cuando el GET o el POST terminan en `error_interno`, se agrega una fila a la pestaña **Errores**: `fecha`, `donde` (`get` o `post`) y `error` (tipo y mensaje, máximo 200 caracteres). Nunca se guarda el envío: ni nombre, ni código, ni respuestas. Como máximo 20 por minuto. El error espera en la caché y se escribe bajo el bloqueo; si el fallo fue justamente no conseguir el bloqueo, se escribe con el siguiente POST que sí lo consiga. Errores queda protegida como Resultados.
 
 #### Versión del examen
 
@@ -383,7 +399,7 @@ Los team leads ven todos los resultados y editan contenido y preguntas. Todo lo 
 
 ### Desplegar
 
-1. En el Sheet: Extensiones > Apps Script. Pega `Code.gs` y `Hoja.gs`, corre `setup()` una vez y acepta los permisos. Después corre `prepararHoja()`.
+1. En el Sheet: Extensiones > Apps Script. Pega `Code.gs` y `Hoja.gs`, corre `setup()` una vez y acepta los permisos. Después corre `prepararHoja()`: instala la revisión diaria y el disparador `onChange`, y Google pide permiso para ellos.
 2. Configuración del proyecto > Zona horaria: `America/New_York` (o la que se acuerde).
 3. Implementar > Nueva implementación > Aplicación web. Ejecutar como: yo. Quién tiene acceso: cualquier usuario.
 4. Copia la URL que termina en `/exec` y pégala en `js/config.js`.
@@ -412,13 +428,16 @@ Todo en inglés. Estos son los textos exactos.
 | Sección con un bloque mal escrito | Part of this section couldn't be shown. Let your team lead know. |
 | Ofertas sin condición reconocida | No phone deals to show right now. Let your team lead know. |
 | Columna guía (AT&T, escritorio) | Section guide (lector de pantalla), In this section, Up next, Go to next section; en la última sección: Exam, Start exam |
-| Antes del examen (última sección) | Ready for the exam? / 12 questions, 80% to pass / You can go back and change your answers before you submit. En AT&T se agrega: Keep this page open until you see your result. Reloading starts the exam over. Sin preguntas activas: The exam isn't available yet. Ask your team lead. |
+| Antes del examen (última sección) | Ready for the exam? / 12 questions, 80% to pass / You can go back and change your answers before you submit. Con `max_intentos`, el recuadro suma "3 attempts". En AT&T se agrega: If the page reloads, you'll pick up where you left off. (si el navegador no deja guardar: Keep this page open until you see your result. Reloading starts the exam over.) Sin preguntas activas: The exam isn't available yet. Ask your team lead. |
 | Guardando el examen | Saving your exam… y, a los 4 s, Still saving. Keep this page open. |
 | Sección con una fila que no se puede mostrar | Part of this section couldn't be shown. Let your team lead know. |
 | `codigo_invalido` | That code isn't valid. Ask your team lead for this week's code. |
 | `codigo_invalido` o `nombre_invalido` al enviar el examen | That code isn't valid anymore. Go back to the start and enter this week's code. (+ botón "Back to the start") |
 | `respuestas_invalidas` o `examen_cambiado` al enviar el examen | The exam changed while you were taking it. Reload the training to get the latest version. (+ botón "Reload the training", que vuelve a pedir el material y abre la última sección) |
 | `demasiados_intentos` | Too many attempts. Wait a few minutes and try again. |
+| `sin_intentos` al enviar, o en la antesala tras agotar los intentos | You've used all your attempts for this week. Talk to your team lead. (+ botón "Back to the material"; en la antesala, "Start exam" deshabilitado) |
+| Resultado sin aprobar (AT&T) | Retake exam; con `max_intentos`: 1 attempt left this week. / 2 attempts left this week. |
+| Examen retomado tras recargar | We kept your answers. Pick up where you left off. |
 | `conflicto_intento` | This exam was already submitted with different answers. Go back to the material to start a new exam. (+ botón "Back to the material") |
 | `nombre_invalido` | Enter your first and last name (2 to 40 characters). |
 | Sin conexión o más de 15 s sin respuesta | Couldn't connect. Check your internet and try again. (+ botón "Try again"). Al enviar el examen se agrega: Your answers are still here. |
@@ -456,10 +475,10 @@ Los precios se formatean con `Intl.NumberFormat("en-US", { style: "currency", cu
 - Quién es la fuente única de lo vigente cada mes y quién actualiza el Sheet.
 - Nota mínima y número de preguntas.
 - Si los vendedores ven las respuestas correctas (`mostrar_respuestas`).
-- Si pueden repetir el examen. En v1 sí, y queda registrado el intento.
+- Si pueden repetir el examen y cuántas veces. Hoy sí, sin límite (`max_intentos` vacío), y cada intento queda registrado. Basta con poner el número en Config.
 - Zona horaria para las fechas de vigencia.
 - Logo de AT&T: falta el archivo y la confirmación por escrito de que se puede publicar. Los colores y el nombre los pidió el cliente el 14 de diciembre de 2026.
 
 ## Marcas
 
-El mismo código sirve dos sitios. `index.html` es la versión de siempre y `att/index.html` la de AT&T: pone `data-marca="att"` en `<html>`, cambia los dos colores de marca (`--rojo` pasa a azul #0057B8 y `--neon` a azul claro #009FDB) y muestra el logo de la empresa si existe `att/logo.png`. Cada marca tiene su propio Sheet y su propio despliegue de Apps Script; `js/config.js` elige la URL según `data-marca`. Si `data-marca` no está en la lista, no usa la URL de otra marca: la página muestra el error de carga. El logo y el contenido real no se guardan en este repositorio: el contenido vive en el Sheet de cada marca, y el logo se agrega solo cuando la empresa confirme que se puede publicar.
+El mismo código sirve dos sitios. `index.html`, en la raíz del sitio (`https://sales-training.github.io/`), es la de AT&T: pone `data-marca="att"` en `<html>` y cambia los dos colores de marca (`--rojo` pasa a azul #0057B8 y `--neon` a azul claro #009FDB). `verizon/index.html` es la versión de siempre, en `/verizon/`. `att/index.html` solo redirige a la raíz conservando `?codigo=`, para los links viejos. Cada marca tiene su propio Sheet y su propio despliegue de Apps Script; `js/config.js` elige la URL según `data-marca`. Si `data-marca` no está en la lista, no usa la URL de otra marca: la página muestra el error de carga. El logo y el contenido real no se guardan en este repositorio: el contenido vive en el Sheet de cada marca, y el logo se agrega solo cuando la empresa confirme que se puede publicar.

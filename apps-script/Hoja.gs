@@ -437,7 +437,7 @@ function asegurarConfig_(hoja) {
     nota_minima: 'Score to pass, from 1 to 100. Example: 80.',
     mostrar_respuestas: 'YES: after the exam, reps see the right answer to what they missed. NO: they only see what they missed.',
     moneda: 'Currency code for prices, like USD.',
-    link: 'Site link without the code, like https://example.github.io/training/att/. Used by "Copy the link for reps".',
+    link: 'Site link without the code, like https://example.github.io/. Used by "Copy the link for reps".',
     max_intentos: 'How many times each rep can take the exam with this week\'s code. Empty: no limit.',
     mezclar_opciones: 'YES: the answer options show in a different order for each rep. NO: always in the order of Preguntas.',
   };

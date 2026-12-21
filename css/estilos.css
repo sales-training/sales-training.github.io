@@ -49,7 +49,7 @@
   --alto-cabecera: 64px;
 }
 
-/* Marca AT&T: la entrada att/index.html pone data-marca="att" en <html>.
+/* Marca AT&T: la entrada index.html (raíz) pone data-marca="att" en <html>.
    Mismo sistema; solo cambian los dos colores de marca. El azul fuerte lleva texto blanco (6,9:1)
    y el azul claro reemplaza al neón, siempre con texto negro (7,2:1). */
 html[data-marca="att"] {

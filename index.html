@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-marca="att">
 <head>
   <meta charset="utf-8">
   <meta name="robots" content="noindex, nofollow">
@@ -7,26 +7,54 @@
   <meta name="theme-color" content="#FFFFFF">
   <title>New Employee Training Packet</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&amp;family=Inter+Tight:wght@600;700;800&amp;display=swap">
-  <link rel="stylesheet" href="css/estilos.css?v=67">
-  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/estilos.css?v=68">
+  <link rel="icon" href="img/favicon-att.svg" type="image/svg+xml">
 </head>
 <body class="aplicacion">
   <header class="cabecera" hidden>
     <div class="franja">
-      <strong class="marca-logo">New Employee Training Packet</strong>
+      <span class="marca-grupo">
+        <strong class="marca-logo">New Employee Training Packet</strong>
+      </span>
       <span class="identidad"><span class="iniciales" aria-hidden="true"></span><span id="vendedor"></span></span>
     </div>
   </header>
   <main id="app" class="portada">
     <div class="presentacion">
-      <span class="marca-logo">New Employee Training Packet</span>
-      <h1 class="titulo-entrada">New Employee <br>Training <br>Packet</h1>
-      <p>Learn this month's plans and phone deals, then take a short quiz.</p>
-      <ol class="pasos">
-        <li><span aria-hidden="true">01</span><i data-icono="book-open"></i>Read the material</li>
-        <li><span aria-hidden="true">02</span><i data-icono="list-checks"></i>Take the quiz</li>
-        <li><span aria-hidden="true">03</span><i data-icono="check"></i>See your score</li>
+      <span class="marcador">New hire onboarding</span>
+      <h1 class="titulo-entrada">New Employee <br>Training Packet</h1>
+      <div class="texto-c">
+      <p>Everything you need to get started, from your schedule to closing the sale. Then take a short quiz.</p>
+      <ol class="chips">
+        <li><i data-icono="book-open"></i>Read</li>
+        <li><i data-icono="list-checks"></i>Quiz</li>
+        <li><i data-icono="check"></i>Score</li>
       </ol>
+      </div>
+      <svg class="telefono" viewBox="0 0 360 380" role="img" aria-label="A preview of the training on a phone">
+        <g class="anim-telefono"><g transform="rotate(-6 150 200)">
+          <rect x="70" y="20" width="170" height="350" rx="28" fill="#0B1F3A" stroke="#3B5A80" stroke-width="2"/>
+          <rect x="80" y="32" width="150" height="326" rx="20" fill="#fff"/>
+          <rect x="132" y="38" width="46" height="8" rx="4" fill="#0B1F3A"/>
+          <rect x="94" y="60" width="70" height="8" rx="4" fill="#C9D5E3"/><rect x="94" y="74" width="122" height="4" rx="2" fill="#E4EAF2"/><rect x="94" y="74" width="54" height="4" rx="2" fill="#0057B8"/>
+          <text x="94" y="104" font-family="Inter Tight,Arial" font-weight="800" font-size="16" fill="#0B1F3A">Training</text>
+          <text x="94" y="122" font-family="Inter Tight,Arial" font-weight="800" font-size="16" fill="#0B1F3A">Schedule</text>
+          <rect x="94" y="134" width="122" height="96" rx="10" fill="#0057B8"/>
+          <circle cx="155" cy="180" r="30" fill="#fff"/><path d="M 155 180 L 155 160 M 155 180 L 168 186" stroke="#002B5C" stroke-width="4" stroke-linecap="round"/>
+          <path d="M 129 166 A 30 30 0 0 1 178 158" stroke="#009FDB" stroke-width="6" fill="none" stroke-linecap="round" transform="translate(0 0)"/>
+          <rect x="94" y="244" width="122" height="8" rx="4" fill="#C9D5E3"/><rect x="94" y="258" width="100" height="8" rx="4" fill="#E4EAF2"/><rect x="94" y="272" width="110" height="8" rx="4" fill="#E4EAF2"/>
+          <rect x="94" y="318" width="122" height="26" rx="13" fill="#0057B8"/>
+        </g></g>
+        <g class="anim-tarjeta" filter="url(#sombra-c)">
+          <rect x="196" y="190" width="150" height="150" rx="20" fill="#fff"/>
+          <circle cx="271" cy="252" r="38" fill="none" stroke="#E4EAF2" stroke-width="10"/>
+          <circle cx="271" cy="252" r="38" fill="none" stroke="#0057B8" stroke-width="10" stroke-linecap="round" stroke-dasharray="238.8" stroke-dashoffset="19" transform="rotate(-90 271 252)" class="anim-anillo"/>
+          <text x="271" y="259" text-anchor="middle" font-family="Inter Tight,Arial" font-weight="800" font-size="20" fill="#0B1F3A">92%</text>
+          <text x="271" y="318" text-anchor="middle" font-family="Inter,Arial" font-weight="700" font-size="13" fill="#008331">You passed!</text>
+        </g>
+        <g class="anim-chip"><rect x="12" y="236" width="110" height="44" rx="22" fill="#FFC52E"/><circle cx="36" cy="258" r="12" fill="#002B5C"/><path d="M 31 258 l 4 4 l 7 -8" stroke="#FFC52E" stroke-width="3" fill="none" stroke-linecap="round"/><text x="56" y="263" font-family="Inter,Arial" font-weight="800" font-size="14" fill="#002B5C">3 yes's</text></g>
+        <defs><filter id="sombra-c" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#000814" flood-opacity=".45"/></filter></defs>
+      </svg>
     </div>
     <div class="panel-acceso">
       <form id="entrada" novalidate>
@@ -37,9 +65,10 @@
         <p id="error" class="error" role="alert"></p>
         <button class="boton principal" type="submit">Enter <i data-icono="arrow-right"></i></button>
         <p class="pie-acceso">Questions? Ask your team lead.</p>
+        <p class="aviso-marca">Internal training for authorized sales representatives. Not an official AT&amp;T website.</p>
       </form>
     </div>
   </main>
-  <script type="module" src="js/app.js?v=67"></script>
+  <script type="module" src="js/app.js?v=68"></script>
 </body>
 </html>

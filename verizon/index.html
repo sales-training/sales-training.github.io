@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#FFFFFF">
+  <title>New Employee Training Packet</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&amp;family=Inter+Tight:wght@600;700;800&amp;display=swap">
+  <link rel="stylesheet" href="../css/estilos.css?v=68">
+  <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
+</head>
+<body class="aplicacion">
+  <header class="cabecera" hidden>
+    <div class="franja">
+      <strong class="marca-logo">New Employee Training Packet</strong>
+      <span class="identidad"><span class="iniciales" aria-hidden="true"></span><span id="vendedor"></span></span>
+    </div>
+  </header>
+  <main id="app" class="portada">
+    <div class="presentacion">
+      <span class="marca-logo">New Employee Training Packet</span>
+      <h1 class="titulo-entrada">New Employee <br>Training <br>Packet</h1>
+      <p>Learn this month's plans and phone deals, then take a short quiz.</p>
+      <ol class="pasos">
+        <li><span aria-hidden="true">01</span><i data-icono="book-open"></i>Read the material</li>
+        <li><span aria-hidden="true">02</span><i data-icono="list-checks"></i>Take the quiz</li>
+        <li><span aria-hidden="true">03</span><i data-icono="check"></i>See your score</li>
+      </ol>
+    </div>
+    <div class="panel-acceso">
+      <form id="entrada" novalidate>
+        <h2>Start your training</h2>
+        <p class="ayuda">Use the code your team lead sent you this week.</p>
+        <label class="campo">Your first and last name<input id="nombre" autocomplete="name" required></label>
+        <label class="campo">This week's code<input id="codigo" autocomplete="off" spellcheck="false" required></label>
+        <p id="error" class="error" role="alert"></p>
+        <button class="boton principal" type="submit">Enter <i data-icono="arrow-right"></i></button>
+        <p class="pie-acceso">Questions? Ask your team lead.</p>
+      </form>
+    </div>
+  </main>
+  <script type="module" src="../js/app.js?v=68"></script>
+</body>
+</html>
